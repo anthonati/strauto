@@ -1,26 +1,30 @@
-# Architecture and domain layout
+# Architecture
 
-The portfolio repository currently contains only a README. Keep the portfolio site and Strauto as separate deployments so work on either site can ship independently. The Strauto subdomain is already connected to Vercel.
-
-| Public address | Project | Purpose |
-| --- | --- | --- |
-| `https://fortunati.dev` | Future portfolio project | Personal site and a link to Strauto |
-| `https://strauto.fortunati.dev` | Existing Strauto Vercel project, root `apps/web` | React app and Go functions under `/api` |
+Strauto combines a React/Vite frontend with Go API functions on Vercel. Supabase Postgres stores connected athletes, automation subscriptions, queued webhook events, and durable activity-run history. A scheduled worker applies opted-in rules through the Strava API.
 
 ```mermaid
 flowchart LR
-  Browser[Browser] -->|HTTPS| App[strauto.fortunati.dev<br/>Vercel UI and Go API]
-  App -->|OAuth and activity API| Strava[Strava]
+  Browser -->|HTTPS| App[Vercel frontend and Go API]
+  App -->|OAuth and activity API| Strava
   Strava -->|activity webhooks| App
-  App -->|tokens, rule, event queue| DB[Supabase Postgres]
-  Cron[Supabase Cron] -->|POST /api/process_events| App
-  Portfolio[fortunati.dev<br/>future portfolio site] -->|link| App
+  App -->|athletes, subscriptions, events, runs| DB[Supabase Postgres]
+  Cron[Supabase Cron] -->|authenticated worker request| App
 ```
 
-`APP_URL` is the canonical Strauto origin, `https://strauto.fortunati.dev`, without a path. The OAuth callback is `https://strauto.fortunati.dev/api/oauth_callback`. The Strava API application's authorization callback domain should be `strauto.fortunati.dev`; Strava separately allows `localhost` for local development. The webhook callback and worker endpoint live under the same Strauto origin. No portfolio code or reverse proxy is needed for them.
+## Deployment boundaries
 
-The current `strauto.fortunati.dev` CNAME already points to a Vercel target, and the site responds over HTTPS. The Strauto API is deployed, but `/api/me` currently returns `503 server configuration is incomplete` (checked September 25, 2026). Public DNS for the apex `fortunati.dev` did not yet have an A or AAAA record at the last check. When you build the portfolio, configure the apex for its own hosting project. Keep the two projects on the same Vercel account if convenient, but give each its own Git repository and environment variables.
+Deploy `apps/web` as the Vercel project root. `APP_URL` is the canonical origin, such as `https://strauto.example.com`, without a path. OAuth returns to `/api/oauth_callback`. The Strava app's authorization callback domain must match the hostname. A separate website can link to Strauto without sharing its deployment or credentials.
 
-The current repo provides the application code and SQL schema. The Vercel project and Strauto DNS record exist. The repo contains no evidence of a configured Supabase project, Strava app registration, webhook subscription, or scheduled Cron job. Those are the remaining integration steps before a real upload can be tested. Follow the [server setup sequence](server-setup.md) to make the deployed API ready.
+`/api/health` validates required configuration and reports whether automation settings are present. It does not prove external connectivity or event delivery. Verify the OAuth connection, webhook registration, scheduled worker, and a real activity separately using the [server setup guide](server-setup.md).
 
-The webhook callback currently uses an unguessable `key` query parameter and verifies Strava's subscription ID. Strava's general webhook documentation does not specify a POST signature, although its separate example mentions one without explaining how to obtain a signing secret. Verify the callback URL and delivered headers during the first live subscription setup. Keep the callback URL secret; rotate the key if it leaks.
+## Event processing and history
+
+The callback URL has the form `/hooks/strava/<secret>`. A Vercel rewrite passes its secret path segment to the Go webhook handler. Verification GETs validate Strava's verification token and return its challenge. Event POSTs require the callback secret and matching subscription ID; only eligible activity-create events are queued.
+
+The worker authenticates using a server-only secret, claims queued events, refreshes athlete tokens when needed, and checks activity ownership and type before applying a rule. Retries and duplicate webhooks do not inflate the dashboard's unique-activity counts. Run history is stored separately from the queue so queue cleanup can preserve counts.
+
+## Data access
+
+Server code uses the Supabase secret key. Client roles cannot directly access athlete tokens, queues, subscriptions, or run history. Dashboard reads are scoped to the signed-in athlete. Disabling an automation preserves its history; disconnecting or deauthorizing removes the athlete's data.
+
+Keep local credentials, complete callback URLs, deployment identifiers, operational notes, and planning outside this public repository. Production credentials belong in the service secret stores; example configuration contains only placeholders.

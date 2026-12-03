@@ -1,33 +1,35 @@
 # Production server setup
 
+The examples use `strauto.example.com`; replace it with your own deployment domain. Keep deployment records, account identifiers, and local credentials outside this public repository.
+
 The message `server configuration is incomplete` means the Go API cannot read its required server environment variables. The existing `VITE_API_URL` setting belongs to the old frontend scaffold and does not configure the API. A Strava subscription on a personal account enables creation of a developer app, but it does not provide the app's client ID and secret automatically.
 
 ## 1. Prepare the external projects
 
-Create a Supabase project and run [`supabase/001_initial.sql`](../supabase/001_initial.sql) in its SQL editor. In Supabase **Project Settings → API Keys**, create a secret key (`sb_secret_...`) for the server. The legacy service-role JWT is supported through `SUPABASE_SERVICE_ROLE_KEY`, but new deployments should use `SUPABASE_SECRET_KEY`. Never put either key in a `VITE_` variable or commit it.
+Create a Supabase project and apply [`001_initial.sql`](../supabase/001_initial.sql), [`002_automation_history.sql`](../supabase/002_automation_history.sql), and [`003_queue_operations.sql`](../supabase/003_queue_operations.sql) in order. In Supabase **Project Settings → API Keys**, create a secret key (`sb_secret_...`) for the server. The legacy service-role JWT is supported through `SUPABASE_SERVICE_ROLE_KEY`, but new deployments should use `SUPABASE_SECRET_KEY`. Never put either key in a `VITE_` variable or commit it.
 
-Create a Strava API application in the Strava API dashboard. Set **Authorization Callback Domain** to `strauto.fortunati.dev` and obtain its client ID and client secret. The app's callback URL is `https://strauto.fortunati.dev/api/oauth_callback`.
+Create a Strava API application in the Strava API dashboard. Set **Authorization Callback Domain** to `strauto.example.com` and obtain its client ID and client secret. The app's callback URL is `https://strauto.example.com/api/oauth_callback`.
 
 ## 2. Make the deployment ready
 
-In the **Strauto Vercel project**, set these variables for the **Production** environment:
+In your **Vercel project**, set these variables for the **Production** environment:
 
 | Variable | Value |
 | --- | --- |
-| `APP_URL` | `https://strauto.fortunati.dev` |
+| `APP_URL` | `https://strauto.example.com` |
 | `STRAVA_CLIENT_ID` | Strava application client ID |
 | `STRAVA_CLIENT_SECRET` | Strava application client secret |
 | `SUPABASE_URL` | Supabase project URL (`https://...supabase.co`) |
 | `SUPABASE_SECRET_KEY` | Supabase server secret key (`sb_secret_...`) |
 | `SESSION_SECRET` | Fresh random string of at least 32 characters |
 
-Set the remaining server variables before webhook registration: `STRAVA_WEBHOOK_VERIFY_TOKEN`, `STRAVA_WEBHOOK_SECRET`, and `WORKER_SECRET`, each with a distinct random value. Leave `STRAVA_WEBHOOK_SUBSCRIPTION_ID` empty until Strava returns it. A local example for all names is in [`apps/web/.env.example`](../apps/web/.env.example). Use Vercel's secret storage, not a checked-in environment file.
+Set the remaining server variables before webhook registration: `STRAVA_WEBHOOK_VERIFY_TOKEN`, `STRAVA_WEBHOOK_SECRET`, and `WORKER_SECRET`, each with a distinct random value. Leave `STRAVA_WEBHOOK_SUBSCRIPTION_ID` empty until Strava returns it. A local example for all names is in [`apps/web/.env.example`](../apps/web/.env.example). Use Vercel's secret storage for production and keep local credential files outside the checkout.
 
-Create a **new Production deployment** after setting or changing variables; an earlier deployment does not acquire updated values. `GET https://strauto.fortunati.dev/api/health` should then return `200`. Its `status` field is `configured`; `automation_configured` remains `false` until the webhook and worker variables below are all present. If it returns `503`, check Vercel function logs for the missing variable **names**. The endpoint itself deliberately does not reveal them. A `200` means the values passed local validation; it does not prove Supabase or Strava credentials work.
+Create a **new Production deployment** after setting or changing variables; an earlier deployment does not acquire updated values. `GET https://strauto.example.com/api/health` should then return `200`. Its `status` field is `configured`; `automation_configured` remains `false` until the webhook and worker variables below are all present. If it returns `503`, check Vercel function logs for the missing variable **names**. The endpoint itself deliberately does not reveal them. A `200` means the values passed local validation; it does not prove Supabase or Strava credentials work.
 
 ## 3. Connect and process uploads
 
-Use **Connect with Strava** on the deployed site with your own account. This checks the OAuth client and Supabase connection. Enable the mute rule.
+Use **Connect with Strava** on the deployed site with your own account. This checks the OAuth client and Supabase connection. Enable the mute rule after webhook registration and worker configuration below are complete.
 
 Register one Strava webhook subscription for the API app. Send an HTTP `POST` to `https://www.strava.com/api/v3/push_subscriptions` with form fields:
 
@@ -35,11 +37,47 @@ Register one Strava webhook subscription for the API app. Send an HTTP `POST` to
 | --- | --- |
 | `client_id` | `STRAVA_CLIENT_ID` from the Strava app |
 | `client_secret` | `STRAVA_CLIENT_SECRET` from the Strava app |
-| `callback_url` | `https://strauto.fortunati.dev/api/webhook?key=YOUR_STRAVA_WEBHOOK_SECRET` |
+| `callback_url` | `https://strauto.example.com/hooks/strava/YOUR_STRAVA_WEBHOOK_SECRET` |
 | `verify_token` | The value of `STRAVA_WEBHOOK_VERIFY_TOKEN` in Vercel |
 
 Use the actual values, not the variable names, in the request. Strava immediately sends a verification GET to the callback and returns a numeric `id` if it succeeds. Keep the complete callback URL and request private. Each Strava app supports one subscription; if one already exists, inspect it before attempting to create another. Save the returned ID as `STRAVA_WEBHOOK_SUBSCRIPTION_ID` in Vercel, then deploy again. The same webhook subscription handles all athletes authorized to this API app. At this point `/api/health` should report `"automation_configured":true`; this confirms the variables are present, not that events are being delivered.
 
-Set a Supabase Cron HTTP job to `POST https://strauto.fortunati.dev/api/process_events` every minute with `Authorization: Bearer YOUR_WORKER_SECRET`. Store the token in Supabase Vault or its secret management. Upload a test Weight Training activity and verify Strava reports `hide_from_home: true`; confirm it no longer appears in followers' feeds. This action does not make the activity private on your profile. Check the `activity_events` table for failed rows if processing does not complete.
+The verification GET authenticates with `hub.verify_token` and echoes `hub.challenge`. The registered callback has no query string: its secret is a path segment, and Vercel rewrites that segment to the handler's `key` parameter. Strava can supply its verification query without conflicting with the callback URL. Event POSTs require the callback key and the matching subscription ID.
 
-Once this live path works, implement the [automation dashboard and run counts](../BACKLOG.md).
+Set a Supabase Cron HTTP job to `POST https://strauto.example.com/api/process_events` every minute with `Authorization: Bearer YOUR_WORKER_SECRET`. Store the token in Supabase Vault or its secret management. Upload a test Weight Training activity and verify Strava reports `hide_from_home: true`; confirm it no longer appears in followers' feeds. This action does not make the activity private on your profile. Check the `activity_events` table for failed rows if processing does not complete.
+
+## 4. Roll out the automation dashboard
+
+For an existing installation, apply `002_automation_history.sql` before deploying this release. The migration copies existing opt-ins and creates a disabled subscription for new athletes. It keeps `athletes.mute_weight_training` as a compatibility write path: a database trigger updates the subscription whenever the flag changes, so the previous application can continue running during rollout. Subscription records drive the new dashboard and worker reads. Leave that bridge in place until a later migration removes the legacy write path.
+
+Deploy this branch only after the migration succeeds. New code depends on the subscription table and dashboard functions. A code rollback can use the previous release with the additive migration left in place. No production data needs to be deleted for rollback.
+
+After connecting, confirm the dashboard starts with zero counts, then enable the mute rule and upload a Weight Training activity. Refresh the dashboard after processing: checked and updated should each increase by one. A nonmatching upload should add only one checked activity. Replaying the same event should not increase either total. Verify disabling preserves history and disconnecting removes it, including when deauthorization comes from Strava.
+
+Counts begin with the new worker; historical queue results are not backfilled. Failed attempts are visible, but the dashboard is not proof the scheduler is running: verify the Cron job and one real upload separately.
+
+## 5. Monitor and retain queue records
+
+Apply `003_queue_operations.sql` before using these functions. It is compatible with older workers: a database trigger records `completed_at` when an event becomes `done`. Existing completed rows start their retention period at migration time because their exact completion time is unknown.
+
+From an administrative connection or server-side service role, inspect the queue:
+
+```sql
+select * from public.activity_queue_health();
+```
+
+The result contains counts of pending, processing, done, and failed events, plus the number of due events and the oldest due time. Due work includes expired processing leases and excludes retries scheduled for the future. Investigate any failed events or work overdue by more than ten minutes. Also check scheduler execution and HTTP responses; queue health alone does not prove the worker or Strava is reachable. Client and anonymous roles cannot call this function.
+
+Worker responses distinguish `processed`, `retrying`, and `failed`. `failed` means retries were exhausted; these rows remain available for investigation. Worker logs summarize these counts without activity IDs or upstream error bodies. External alert delivery must be configured separately in your monitoring system.
+
+Schedule bounded cleanup in Supabase Cron, for example hourly:
+
+```sql
+select cron.schedule(
+  'cleanup-completed-activity-events',
+  '0 * * * *',
+  'select public.cleanup_activity_events(1000);'
+);
+```
+
+Each call removes at most 1,000 `done` events completed more than 30 days ago and skips rows locked by other transactions. It never removes pending, processing, or failed events, and it does not delete automation history. Clearing a queue row also removes its webhook deduplication record; a very late duplicate may be evaluated again, but durable history still prevents inflated dashboard counts.

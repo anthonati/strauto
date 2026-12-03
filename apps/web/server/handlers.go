@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"strings"
@@ -131,19 +132,32 @@ func Me(w http.ResponseWriter, r *http.Request) {
 }
 
 func Automation(w http.ResponseWriter, r *http.Request) {
-	if !requireMethod(w, r, http.MethodPost) {
+	if r.Method != http.MethodGet && r.Method != http.MethodPost {
+		w.Header().Set("Allow", "GET, POST")
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
 	c, ok := configured(w)
 	if !ok {
 		return
 	}
-	if !sameOrigin(r, c) {
+	if r.Method == http.MethodPost && !sameOrigin(r, c) {
 		http.Error(w, "invalid origin", http.StatusForbidden)
 		return
 	}
 	a, ok := authenticatedAthlete(w, r, c)
 	if !ok {
+		return
+	}
+	if r.Method == http.MethodGet {
+		summaries, err := automationDashboard(r.Context(), c, a.ID)
+		if err != nil {
+			safeError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"automations": summaries, "automation_configured": c.automationConfigured(),
+		})
 		return
 	}
 	var body struct {
@@ -211,13 +225,16 @@ func Webhook(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "webhook is not configured", http.StatusServiceUnavailable)
 		return
 	}
-	if subtle.ConstantTimeCompare([]byte(r.URL.Query().Get("key")), []byte(c.webhookSecret)) != 1 {
-		http.Error(w, "invalid webhook key", http.StatusForbidden)
-		return
-	}
 	if r.Method == http.MethodGet {
+		// Strava supplies its own query parameters during subscription validation.
+		// Authenticate that handshake with its verification token; the callback
+		// key below authenticates event deliveries.
 		q := r.URL.Query()
-		if q.Get("hub.mode") != "subscribe" || subtle.ConstantTimeCompare([]byte(q.Get("hub.verify_token")), []byte(c.webhookToken)) != 1 || q.Get("hub.challenge") == "" {
+		modeOK := q.Get("hub.mode") == "subscribe"
+		tokenOK := subtle.ConstantTimeCompare([]byte(q.Get("hub.verify_token")), []byte(c.webhookToken)) == 1
+		challengePresent := q.Get("hub.challenge") != ""
+		if !modeOK || !tokenOK || !challengePresent {
+			log.Printf("Strava webhook verification rejected: mode_ok=%t token_ok=%t challenge_present=%t", modeOK, tokenOK, challengePresent)
 			http.Error(w, "invalid verification", http.StatusForbidden)
 			return
 		}
@@ -225,6 +242,10 @@ func Webhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !requireMethod(w, r, http.MethodPost) {
+		return
+	}
+	if subtle.ConstantTimeCompare([]byte(r.URL.Query().Get("key")), []byte(c.webhookSecret)) != 1 {
+		http.Error(w, "invalid webhook key", http.StatusForbidden)
 		return
 	}
 	var event webhookEvent
@@ -269,23 +290,29 @@ func ProcessEvents(w http.ResponseWriter, r *http.Request) {
 		safeError(w, err)
 		return
 	}
-	processed, failed := 0, 0
+	processed, retrying, failed := 0, 0, 0
 	for _, event := range events {
 		err := processEvent(r, c, event)
-		if err != nil {
-			failed++
-		} else {
-			processed++
-		}
 		if saveErr := finishEvent(r.Context(), c, event, err); saveErr != nil {
 			safeError(w, saveErr)
 			return
 		}
+		switch {
+		case err == nil:
+			processed++
+		case event.Attempts >= 5:
+			failed++
+		default:
+			retrying++
+		}
 	}
-	writeJSON(w, http.StatusOK, map[string]int{"processed": processed, "retrying": failed})
+	if len(events) > 0 {
+		log.Printf("Activity worker completed: processed=%d retrying=%d failed=%d", processed, retrying, failed)
+	}
+	writeJSON(w, http.StatusOK, map[string]int{"processed": processed, "retrying": retrying, "failed": failed})
 }
 
-func processEvent(r *http.Request, c config, event queuedEvent) error {
+func processEvent(r *http.Request, c config, event queuedEvent) (processErr error) {
 	a, err := getAthlete(r.Context(), c, event.OwnerID)
 	if err != nil {
 		if errors.Is(err, errAthleteNotFound) {
@@ -296,6 +323,13 @@ func processEvent(r *http.Request, c config, event queuedEvent) error {
 	if !a.MuteWeightTraining {
 		return nil
 	}
+	checked, outcome := false, "failed"
+	defer func() {
+		// Do not acknowledge the queue row until its dashboard history is saved.
+		if err := recordAutomationRun(r.Context(), c, a.ID, a.muteSubscription().ID, event.ActivityID, checked, outcome); err != nil {
+			processErr = errors.Join(processErr, err)
+		}
+	}()
 	if a.ExpiresAt <= time.Now().Add(5*time.Minute).Unix() {
 		token, err := tokenRequest(r.Context(), c, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {a.RefreshToken}})
 		if err != nil {
@@ -310,10 +344,19 @@ func processEvent(r *http.Request, c config, event queuedEvent) error {
 	if err != nil {
 		return err
 	}
+	if activity.ID != event.ActivityID || activity.Athlete.ID != event.OwnerID {
+		return errors.New("activity ownership mismatch")
+	}
+	checked = true
 	if !shouldMute(activity, event) {
+		outcome = "skipped"
 		return nil
 	}
-	return muteActivity(r.Context(), a.AccessToken, event.ActivityID)
+	if err := muteActivity(r.Context(), a.AccessToken, event.ActivityID, event.OwnerID); err != nil {
+		return err
+	}
+	outcome = "applied"
+	return nil
 }
 
 func shouldMute(activity activity, event queuedEvent) bool {
