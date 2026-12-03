@@ -9,7 +9,7 @@ The first rule **mutes Weight Training activities** by setting Strava's `hide_fr
 1. **Connect:** Strava OAuth asks for `activity:read` and `activity:write` only. Strava tokens stay on the server, and the browser gets a signed session cookie.
 2. **Queue:** Strava sends a webhook for each new activity. Strauto saves it to a queue in Postgres and responds right away.
 3. **Process:** Every minute, a scheduled job calls `/api/process_events`. The worker takes up to three queued events. It refreshes tokens when needed and checks that the activity belongs to the athlete and matches the rule. If both checks pass, it updates the activity. A failed event is tried up to five times.
-4. **Record:** Each run is saved, so the dashboard can show how many activities were checked and updated, the latest result, and any failures. Retries and duplicate webhooks don't count twice.
+4. **Record:** Each run is saved, so the dashboard can show how many activities were checked and updated, a chart of updates over time, the latest result, and any failures. Retries and duplicate webhooks don't count twice.
 
 Disconnecting revokes the Strava token and deletes the athlete's data.
 
@@ -53,5 +53,5 @@ From `apps/web`, run `go test ./...`, `go vet ./...`, `pnpm lint` and `pnpm buil
 The database tests in `supabase/tests/` create roles and test data, so only run them against a fresh, disposable Postgres cluster. Never run them against a real project:
 
 ```sh
-psql -v ON_ERROR_STOP=1 -f supabase/tests/queue_operations.sql "$DATABASE_URL"
+psql -v ON_ERROR_STOP=1 -f supabase/tests/automation_chart.sql "$DATABASE_URL"   # runs every suite
 ```

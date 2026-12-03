@@ -13,6 +13,7 @@ func main() {
 	http.HandleFunc("/api/oauth_callback", strauto.OauthCallback)
 	http.HandleFunc("/api/me", strauto.Me)
 	http.HandleFunc("/api/automation", strauto.Automation)
+	http.HandleFunc("/api/automation_stats", strauto.AutomationStats)
 	http.HandleFunc("/api/disconnect", strauto.Disconnect)
 	http.HandleFunc("/api/webhook", strauto.Webhook)
 	http.HandleFunc("/api/process_events", strauto.ProcessEvents)
