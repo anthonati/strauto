@@ -163,29 +163,6 @@ func TestWebhookEventsRequireCallbackKeyAndSubscription(t *testing.T) {
 	}
 }
 
-func TestMuteRuleOnlyTargetsOwnedWeightTraining(t *testing.T) {
-	event := queuedEvent{OwnerID: 1, ActivityID: 2}
-	a := activity{ID: 2, SportType: "WeightTraining"}
-	a.Athlete.ID = 1
-	if !shouldMute(a, event) {
-		t.Fatal("expected weight training upload to be muted")
-	}
-	a.HideFromHome = true
-	if shouldMute(a, event) {
-		t.Fatal("already muted activity selected")
-	}
-	a.HideFromHome = false
-	a.SportType = "Run"
-	if shouldMute(a, event) {
-		t.Fatal("run selected")
-	}
-	a.SportType = "WeightTraining"
-	a.Athlete.ID = 3
-	if shouldMute(a, event) {
-		t.Fatal("another athlete's activity selected")
-	}
-}
-
 func TestProcessEventMutesMatchingStravaActivity(t *testing.T) {
 	testConfig(t)
 	c, err := readConfig()

@@ -61,17 +61,6 @@ func stravaActivity(ctx context.Context, accessToken string, id int64) (activity
 	return a, nil
 }
 
-func muteActivity(ctx context.Context, accessToken string, id, ownerID int64) error {
-	var updated activity
-	if err := stravaAPI(ctx, http.MethodPut, accessToken, id, []byte(`{"hide_from_home":true}`), &updated); err != nil {
-		return err
-	}
-	if updated.ID != id || updated.Athlete.ID != ownerID || !updated.HideFromHome {
-		return fmt.Errorf("Strava did not confirm the activity was muted")
-	}
-	return nil
-}
-
 func stravaAPI(ctx context.Context, method, accessToken string, id int64, body []byte, result any) error {
 	url := "https://www.strava.com/api/v3/activities/" + strconv.FormatInt(id, 10)
 	req, err := http.NewRequestWithContext(ctx, method, url, bytes.NewReader(body))
@@ -98,8 +87,10 @@ func stravaAPI(ctx context.Context, method, accessToken string, id int64, body [
 
 type activity struct {
 	ID           int64  `json:"id"`
+	Name         string `json:"name"`
 	SportType    string `json:"sport_type"`
 	HideFromHome bool   `json:"hide_from_home"`
+	Commute      bool   `json:"commute"`
 	Athlete      struct {
 		ID int64 `json:"id"`
 	} `json:"athlete"`

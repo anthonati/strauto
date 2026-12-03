@@ -79,12 +79,12 @@ func TestAutomationDashboardUsesSessionOwner(t *testing.T) {
 				t.Fatalf("incorrect athlete filter: %s", req.URL)
 			}
 			body = `[{"id":42,"access_token":"do-not-expose","automation_subscriptions":[{"id":11,"rule_type":"mute_weight_training","enabled":true}]}]`
-		case "/rest/v1/rpc/automation_dashboard":
+		case "/rest/v1/rpc/automation_overview":
 			var params map[string]int64
 			if err := json.NewDecoder(req.Body).Decode(&params); err != nil || params["p_owner_id"] != 42 {
 				t.Fatalf("incorrect owner: %v (%v)", params, err)
 			}
-			body = `[{"id":11,"rule_type":"mute_weight_training","enabled":true,"activities_checked":4,"activities_updated":2,"failed_activities":1,"last_run_at":"2026-09-27T10:00:00Z","last_outcome":"failed"}]`
+			body = `{"automations":[{"id":11,"rule_type":"mute_weight_training","enabled":true,"activities_checked":4,"activities_updated":2,"failed_activities":1,"last_run_at":"2026-09-27T10:00:00Z","last_outcome":"failed"}],"recent_runs":[]}`
 		default:
 			t.Fatalf("dashboard made an unexpected request: %s", req.URL)
 		}

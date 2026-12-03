@@ -1,19 +1,29 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { Activity, ArrowUpRight, Plus, RefreshCw, Sparkles } from 'lucide-react'
 import { AutomationCard } from '../components/AutomationCard'
-import { disconnect, getAutomations, setMuteWeightTraining, type AutomationDashboard, type AutomationSummary, type ConnectedAthlete } from '../lib/api'
+import { AutomationEditor } from '../components/AutomationEditor'
+import { deleteAutomation, disconnect, getAutomations, saveAutomation, type AutomationDashboard, type AutomationDefinition, type AutomationSummary, type ConnectedAthlete } from '../lib/api'
+import { templates } from '../lib/automations'
 
 interface DashboardProps {
   athlete: ConnectedAthlete
-  onChange: (athlete: ConnectedAthlete) => void
   onDisconnect: () => void
 }
 
-export function Dashboard({ athlete, onChange, onDisconnect }: DashboardProps) {
+function definition(rule: AutomationDefinition): AutomationDefinition {
+  return { id: rule.id, name: rule.name, rule_type: rule.rule_type, sport_type: rule.sport_type, action_value: rule.action_value, enabled: rule.enabled }
+}
+
+export function Dashboard({ athlete, onDisconnect }: DashboardProps) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [message, setMessage] = useState('')
   const [dashboard, setDashboard] = useState<AutomationDashboard | null>(null)
   const [refreshing, setRefreshing] = useState(true)
   const [loadError, setLoadError] = useState('')
+  const [editor, setEditor] = useState<{ key: number; rule: AutomationDefinition } | null>(null)
+  const nextEditorKey = useRef(0)
+  const addButton = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
     let active = true
@@ -24,70 +34,131 @@ export function Dashboard({ athlete, onChange, onDisconnect }: DashboardProps) {
     return () => { active = false }
   }, [])
 
+  useEffect(() => {
+    if (busy || editor) return
+    let active = true
+    const interval = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return
+      getAutomations()
+        .then((data) => { if (active) { setDashboard(data); setLoadError('') } })
+        .catch(() => { if (active) setLoadError('Automatic refresh failed. The counts below may be out of date.') })
+    }, 30_000)
+    return () => { active = false; window.clearInterval(interval) }
+  }, [busy, editor])
+
   async function refresh() {
     setRefreshing(true)
     setLoadError('')
-    try {
-      setDashboard(await getAutomations())
-    } catch (err) {
-      setLoadError((err as Error).message)
-    } finally {
-      setRefreshing(false)
-    }
+    try { setDashboard(await getAutomations()) }
+    catch (err) { setLoadError((err as Error).message) }
+    finally { setRefreshing(false) }
   }
 
-  async function toggle(automation: AutomationSummary) {
+  function edit(rule: AutomationDefinition) {
+    setError('')
+    setMessage('')
+    setEditor({ key: ++nextEditorKey.current, rule: { ...definition(rule), enabled: dashboard?.automation_configured ? rule.enabled : false } })
+  }
+
+  function closeEditor() {
+    setEditor(null)
+    setError('')
+    requestAnimationFrame(() => addButton.current?.focus())
+  }
+
+  async function save(rule: AutomationDefinition) {
     setBusy(true)
     setError('')
+    setMessage('')
     try {
-      const result = await setMuteWeightTraining(!automation.enabled)
-      onChange({ ...athlete, ...result })
-      setDashboard((previous) => previous && ({
-        ...previous,
-        automations: previous.automations.map((item) => item.id === automation.id ? { ...item, enabled: result.mute_weight_training } : item),
-      }))
-    } catch (err) {
-      setError((err as Error).message)
-    } finally {
-      setBusy(false)
-    }
+      const result = await saveAutomation(definition(rule))
+      setDashboard((previous) => {
+        if (!previous) return previous
+        const exists = previous.automations.some((item) => item.id === result.id)
+        const created: AutomationSummary = { ...result, activities_checked: 0, activities_updated: 0, failed_activities: 0, last_run_at: null, last_outcome: null }
+        return { ...previous, automations: exists ? previous.automations.map((item) => item.id === result.id ? { ...item, ...result } : item) : [...previous.automations, created], recent_runs: previous.recent_runs.map((run) => run.automation_id === result.id ? { ...run, automation_name: result.name } : run) }
+      })
+      closeEditor()
+      setMessage(`${result.name} saved ${result.enabled ? 'and active' : 'paused'}.`)
+    } catch (err) { setError((err as Error).message) }
+    finally { setBusy(false) }
+  }
+
+  async function remove(rule: AutomationSummary) {
+    if (!window.confirm(`Delete “${rule.name}” and its run history? Changes already made to Strava activities will remain.`)) return
+    setBusy(true)
+    setError('')
+    setMessage('')
+    try {
+      await deleteAutomation(rule.id)
+      setDashboard((previous) => previous && ({ ...previous, automations: previous.automations.filter((item) => item.id !== rule.id), recent_runs: previous.recent_runs.filter((run) => run.automation_id !== rule.id) }))
+      setMessage(`${rule.name} deleted.`)
+    } catch (err) { setError((err as Error).message) }
+    finally { setBusy(false) }
   }
 
   async function leave() {
     setBusy(true)
     setError('')
-    try {
-      await disconnect()
-      onDisconnect()
-    } catch (err) {
-      setError((err as Error).message)
-      setBusy(false)
-    }
+    try { await disconnect(); onDisconnect() }
+    catch (err) { setError((err as Error).message); setBusy(false) }
   }
 
-  return (
-    <main className='min-h-screen bg-orange-50 px-4 py-12'>
-      <div className='max-w-xl mx-auto'>
-        <header className='mb-8 flex items-center justify-between gap-4'>
-          <div>
-            <h1 className='text-3xl font-bold text-slate-900'>Strauto</h1>
-            <p className='text-slate-600'>Connected as {athlete.first_name} {athlete.last_name}</p>
-          </div>
-          <button onClick={leave} disabled={busy || refreshing} className='text-sm text-slate-600 underline disabled:opacity-50'>Disconnect</button>
-        </header>
+  const activeCount = dashboard?.automations.filter((item) => item.enabled).length ?? 0
+  const unavailable = busy || refreshing || !!loadError || !dashboard
+  const atLimit = !!dashboard && dashboard.automations.length >= dashboard.max_automations
+  const totals = dashboard?.automations.reduce((total, rule) => ({ checked: total.checked + rule.activities_checked, updated: total.updated + rule.activities_updated, failed: total.failed + rule.failed_activities }), { checked: 0, updated: 0, failed: 0 })
 
+  return (
+    <main className='min-h-screen bg-[#faf9f6] px-4 py-8 sm:px-6 sm:py-10'>
+      <div className='mx-auto max-w-5xl'>
+        <header className='mb-12 flex items-center justify-between gap-4 border-b border-slate-200 pb-6'>
+          <a href='/' aria-label='Strauto home' className='flex items-center gap-2.5 text-xl font-bold tracking-tight text-slate-900'><span className='rounded-xl bg-orange-600 p-2 text-white'><Activity size={22} aria-hidden='true' /></span>Strauto</a>
+          <div className='text-right'><p className='text-sm font-medium text-slate-700'>{athlete.first_name} {athlete.last_name}</p><button onClick={leave} disabled={busy || refreshing} className='mt-1 text-xs text-slate-500 underline underline-offset-4 disabled:opacity-50'>Disconnect Strava</button></div>
+        </header>
+        <div className='mb-8 flex flex-wrap items-end justify-between gap-5'>
+          <div><p className='mb-2 text-xs font-semibold uppercase tracking-widest text-orange-700'>Set it once. Keep moving.</p><h1 className='text-3xl font-semibold tracking-tight text-slate-900 sm:text-4xl'>Your automations</h1><p className='mt-3 max-w-xl text-sm leading-relaxed text-slate-600'>Choose what happens after an upload. A quieter feed, a familiar title, or a commute tagged for you.</p></div>
+          <button ref={addButton} onClick={() => edit({ id: 0, name: '', rule_type: 'mute_activity', sport_type: 'WeightTraining', action_value: '', enabled: true })} disabled={unavailable || atLimit || !!editor} className='flex items-center gap-2 rounded-xl bg-orange-600 px-4 py-3 text-sm font-semibold text-white shadow-sm hover:bg-orange-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-600 disabled:opacity-50'><Plus size={17} aria-hidden='true' />Add automation</button>
+        </div>
+        {totals && <section aria-label='Automation overview' className='mb-8'>
+          <div className='mb-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500'><span>Across your automations · All time</span><span>Counted once per activity, per automation</span></div>
+          <dl className='grid grid-cols-2 gap-3 lg:grid-cols-4'>
+            {[['Active rules', activeCount], ['Rule checks', totals.checked], ['Confirmed updates', totals.updated], ['Failed activity runs', totals.failed]].map(([label, value]) => <div key={label} className='rounded-xl border border-slate-200 bg-white p-4'><dt className='text-xs font-medium text-slate-500'>{label}</dt><dd className={`mt-2 text-3xl font-semibold tabular-nums ${label === 'Failed activity runs' && totals.failed > 0 ? 'text-red-700' : 'text-slate-900'}`}>{value.toLocaleString()}</dd></div>)}
+          </dl>
+        </section>}
+        {editor && <AutomationEditor key={editor.key} initial={editor.rule} configured={dashboard?.automation_configured ?? false} busy={busy} error={error} onSave={save} onCancel={closeEditor} />}
+        <div role='status' className='mb-4 text-sm text-emerald-800'>{message}</div>
+        {!editor && error && <p role='alert' className='mb-4 text-sm text-red-700'>{error}</p>}
         <div className='mb-4 flex items-center justify-between gap-4'>
-          <h2 className='text-lg font-semibold text-slate-900'>Your automations</h2>
-          <button onClick={refresh} disabled={busy || refreshing} className='text-sm text-slate-600 underline disabled:opacity-50'>{refreshing ? 'Refreshing…' : 'Refresh'}</button>
+          <p className='text-sm text-slate-500'>{dashboard ? `${activeCount} active · ${dashboard.automations.length - activeCount} paused` : 'Your rules'}</p>
+          <button onClick={refresh} disabled={busy || refreshing || !!editor} className='flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium text-slate-500 hover:bg-slate-100 disabled:opacity-50'><RefreshCw size={13} aria-hidden='true' />{refreshing ? 'Refreshing…' : 'Refresh history'}</button>
         </div>
-        <div aria-busy={refreshing} className='space-y-4'>
-          {!dashboard && refreshing && <p role='status' className='text-slate-600'>Loading your automations…</p>}
-          {loadError && <p role='alert' className='text-red-700'>Could not load current automation history. {loadError} Use Refresh to try again.</p>}
-          {dashboard?.automations.map((automation) => <AutomationCard key={automation.id} automation={automation} configured={dashboard.automation_configured} busy={busy || refreshing || !!loadError} onToggle={() => toggle(automation)} />)}
-          {dashboard && dashboard.automations.length === 0 && <p className='text-slate-600'>No automations are available for this account yet.</p>}
+        <div aria-busy={refreshing}>
+          {!dashboard && refreshing && <p role='status' className='py-12 text-center text-slate-600'>Loading your automations…</p>}
+          {loadError && <p role='alert' className='mb-4 text-sm text-red-700'>Could not load automations. {loadError} Use Refresh history to try again.</p>}
+          <div className='grid items-start gap-4 md:grid-cols-2'>
+            {dashboard?.automations.map((automation) => <AutomationCard key={automation.id} automation={automation} configured={dashboard.automation_configured} busy={unavailable || !!editor} onToggle={() => save({ ...definition(automation), enabled: !automation.enabled })} onEdit={() => edit(automation)} onDelete={() => remove(automation)} />)}
+          </div>
+          {dashboard && dashboard.automations.length === 0 && <div className='rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-10 text-center'><Sparkles size={24} className='mx-auto mb-3 text-orange-600' aria-hidden='true' /><h2 className='text-lg font-semibold text-slate-900'>A little less work after your workout.</h2><p className='mt-2 text-sm text-slate-500'>Add your first automation, or start with an idea below.</p></div>}
         </div>
-        <p className='mt-5 text-sm text-slate-500'>Muting happens after upload, so an activity may appear briefly in a feed. Muted activities remain visible on your profile according to your Strava privacy setting. Strauto cannot set an activity to “Only You” through the Strava API.</p>
-        {error && <p role='alert' className='mt-4 text-red-700'>{error}</p>}
+        {atLimit && <p className='mt-4 text-sm text-slate-500'>You have reached the limit of {dashboard?.max_automations} automations. Delete one to make room for a new rule.</p>}
+        {dashboard && <section aria-labelledby='recent-heading' className='mt-8 rounded-2xl border border-slate-200 bg-white'>
+          <div className='border-b border-slate-100 px-5 py-5 sm:px-6'><h2 id='recent-heading' className='font-semibold text-slate-900'>Recent runs</h2><p className='mt-1 text-xs leading-relaxed text-slate-500'>Latest result for each activity and automation. Retries update the same entry. Refreshes every 30 seconds while you’re viewing the dashboard.</p></div>
+          {dashboard.recent_runs.length === 0 ? <p className='px-6 py-8 text-center text-sm text-slate-500'>No runs yet. New uploads will appear here after an active rule checks them.</p> : <ul className='divide-y divide-slate-100'>
+            {dashboard.recent_runs.map((run) => <li key={`${run.automation_id}-${run.activity_id}`} className='flex flex-wrap items-center justify-between gap-3 px-5 py-4 sm:px-6'>
+              <div className='min-w-0'><p className='break-words text-sm font-medium text-slate-800'>{run.automation_name}</p><p className='mt-1 text-xs text-slate-500'><time dateTime={run.last_run_at}>{new Date(run.last_run_at).toLocaleString()}</time> · <a href={`https://www.strava.com/activities/${run.activity_id}`} target='_blank' rel='noopener noreferrer' className='underline underline-offset-2 hover:text-orange-700'>View on Strava</a></p></div>
+              <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${run.outcome === 'applied' ? 'bg-emerald-50 text-emerald-800' : run.outcome === 'failed' ? 'bg-red-50 text-red-700' : 'bg-slate-100 text-slate-600'}`}>{run.outcome === 'applied' ? 'Updated' : run.outcome === 'failed' ? 'Failed attempt' : 'No change needed'}</span>
+            </li>)}
+          </ul>}
+        </section>}
+        {!editor && <section aria-labelledby='templates-heading' className='mt-10'>
+          <h2 id='templates-heading' className='text-sm font-semibold text-slate-800'>Start with an idea</h2><p className='mt-1 text-xs text-slate-500'>Choose a starting point, then make it yours before saving.</p>
+          <div className='mt-4 grid gap-3 sm:grid-cols-3'>{templates.map((template) => <button key={template.label} onClick={() => edit(template.rule)} disabled={unavailable || atLimit} className='group rounded-xl border border-slate-200 bg-white/60 p-4 text-left hover:border-orange-300 hover:bg-white focus-visible:outline-orange-600 disabled:opacity-50'><span className='flex items-center justify-between gap-2 text-sm font-medium text-slate-800'>{template.label}<ArrowUpRight size={15} className='shrink-0 text-slate-400 group-hover:text-orange-600' aria-hidden='true' /></span><span className='mt-2 block text-xs leading-relaxed text-slate-500'>{template.description}</span></button>)}</div>
+        </section>}
+        <footer className='mt-10 space-y-2 border-t border-slate-200 pt-5 text-xs leading-relaxed text-slate-500'>
+          <p>Each activity counts once per automation. Editing or pausing keeps its history. Changes already made in Strava are not undone.</p>
+          <p>Muting happens after upload, so activities may appear briefly in feeds. It does not change who can see them on your profile.</p>
+        </footer>
       </div>
     </main>
   )

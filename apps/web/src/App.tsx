@@ -18,7 +18,7 @@ export function App() {
 	}, [])
 
 	if (loading) return <main className='min-h-screen grid place-items-center text-slate-600'>Loading Strauto…</main>
-	if (athlete) return <Dashboard athlete={athlete} onChange={setAthlete} onDisconnect={() => setAthlete(null)} />
+	if (athlete) return <Dashboard athlete={athlete} onDisconnect={() => setAthlete(null)} />
 
 	return <LoginPage error={error} />
 }
