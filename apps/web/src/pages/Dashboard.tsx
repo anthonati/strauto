@@ -1,6 +1,8 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { AutomationCard } from '../components/AutomationCard'
 import { disconnect, getAutomations, setMuteWeightTraining, type AutomationDashboard, type AutomationSummary, type ConnectedAthlete } from '../lib/api'
+
+const AutomationChart = lazy(() => import('../components/AutomationChart'))
 
 interface DashboardProps {
   athlete: ConnectedAthlete
@@ -14,6 +16,7 @@ export function Dashboard({ athlete, onChange, onDisconnect }: DashboardProps) {
   const [dashboard, setDashboard] = useState<AutomationDashboard | null>(null)
   const [refreshing, setRefreshing] = useState(true)
   const [loadError, setLoadError] = useState('')
+  const [reloadKey, setReloadKey] = useState(0)
 
   useEffect(() => {
     let active = true
@@ -27,6 +30,7 @@ export function Dashboard({ athlete, onChange, onDisconnect }: DashboardProps) {
   async function refresh() {
     setRefreshing(true)
     setLoadError('')
+    setReloadKey((key) => key + 1)
     try {
       setDashboard(await getAutomations())
     } catch (err) {
@@ -75,6 +79,14 @@ export function Dashboard({ athlete, onChange, onDisconnect }: DashboardProps) {
           </div>
           <button onClick={leave} disabled={busy || refreshing} className='text-sm text-slate-600 underline disabled:opacity-50'>Disconnect</button>
         </header>
+
+        {dashboard && dashboard.automations.length > 0 && (
+          <div className='mb-8'>
+            <Suspense fallback={<div className='h-80 animate-pulse rounded-xl border border-orange-100 bg-white' />}>
+              <AutomationChart automations={dashboard.automations} reloadKey={reloadKey} />
+            </Suspense>
+          </div>
+        )}
 
         <div className='mb-4 flex items-center justify-between gap-4'>
           <h2 className='text-lg font-semibold text-slate-900'>Your automations</h2>
