@@ -178,10 +178,12 @@ func TestProcessEventMutesMatchingStravaActivity(t *testing.T) {
 		switch {
 		case req.URL.Host == "example.supabase.co" && req.Method == http.MethodGet:
 			body = `[{"id":1,"access_token":"access","refresh_token":"refresh","expires_at":9999999999,"automation_subscriptions":[{"id":11,"rule_type":"mute_weight_training","enabled":true}]}]`
-		case req.URL.Path == "/rest/v1/rpc/record_automation_run":
-			var run map[string]any
-			if err := json.NewDecoder(req.Body).Decode(&run); err != nil || run["p_outcome"] != "applied" || run["p_checked"] != true || run["p_subscription_id"] != float64(11) {
-				t.Errorf("incorrect run history: %v (%v)", run, err)
+		case req.URL.Path == "/rest/v1/rpc/record_automation_runs_v2":
+			var batch struct {
+				Runs []automationRun `json:"p_runs"`
+			}
+			if err := json.NewDecoder(req.Body).Decode(&batch); err != nil || len(batch.Runs) != 1 || batch.Runs[0] != (automationRun{SubscriptionID: 11, Checked: true, Outcome: "applied"}) {
+				t.Errorf("incorrect run history: %+v (%v)", batch, err)
 			}
 			body = `null`
 		case req.URL.Host == "www.strava.com" && req.Method == http.MethodGet:
@@ -204,5 +206,49 @@ func TestProcessEventMutesMatchingStravaActivity(t *testing.T) {
 	}
 	if !muted {
 		t.Fatal("matching activity was not muted")
+	}
+}
+
+func TestActivityEditsInStravaRefreshRunDetails(t *testing.T) {
+	testConfig(t)
+	previous := httpClient
+	t.Cleanup(func() { httpClient = previous })
+	var got map[string]any
+	httpClient = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Path != "/rest/v1/rpc/update_run_activity" {
+			t.Fatalf("unexpected request: %s %s", req.Method, req.URL)
+		}
+		if err := json.NewDecoder(req.Body).Decode(&got); err != nil {
+			t.Fatal(err)
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader("1")), Header: make(http.Header)}, nil
+	})}
+	for _, tt := range []struct {
+		name, body string
+		want       map[string]any
+	}{
+		{"title", `{"owner_id":1,"subscription_id":9,"object_id":2,"object_type":"activity","aspect_type":"update","updates":{"title":"Hill repeats"}}`,
+			map[string]any{"p_owner_id": float64(1), "p_activity_id": float64(2), "p_activity_name": "Hill repeats", "p_activity_sport_type": ""}},
+		{"type", `{"owner_id":1,"subscription_id":9,"object_id":2,"object_type":"activity","aspect_type":"update","updates":{"type":"WeightTraining"}}`,
+			map[string]any{"p_owner_id": float64(1), "p_activity_id": float64(2), "p_activity_name": "", "p_activity_sport_type": "WeightTraining"}},
+		// Visibility changes carry no details to refresh.
+		{"privacy only", `{"owner_id":1,"subscription_id":9,"object_id":2,"object_type":"activity","aspect_type":"update","updates":{"private":"true"}}`, nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got = nil
+			response := httptest.NewRecorder()
+			Webhook(response, httptest.NewRequest(http.MethodPost, "/api/webhook?key=callback-secret", strings.NewReader(tt.body)))
+			if response.Code != http.StatusOK {
+				t.Fatalf("event status: %d %s", response.Code, response.Body.String())
+			}
+			if len(got) != len(tt.want) {
+				t.Fatalf("refresh %v, want %v", got, tt.want)
+			}
+			for k, v := range tt.want {
+				if got[k] != v {
+					t.Fatalf("refresh %v, want %v", got, tt.want)
+				}
+			}
+		})
 	}
 }

@@ -1,4 +1,4 @@
-import type { AutomationDefinition, AutomationType } from './api'
+import type { AutomationDefinition, AutomationType, RecentRun } from './api'
 
 export const sports = [
   ['*', 'Any activity'], ['Run', 'Run'], ['TrailRun', 'Trail run'], ['VirtualRun', 'Virtual run'],
@@ -35,3 +35,14 @@ export const templates: Array<{ label: string; description: string; rule: Automa
   { label: 'Name your runs', description: 'Give every new run a familiar title.', rule: { id: 0, name: 'Name my runs', rule_type: 'rename_activity', sport_type: 'Run', action_value: 'Time for a run', enabled: true } },
   { label: 'Tag bike commutes', description: 'Mark new rides as commutes.', rule: { id: 0, name: 'Tag bike commutes', rule_type: 'mark_commute', sport_type: 'Ride', action_value: '', enabled: true } },
 ]
+
+/** Badge text for a run. Skipped runs say why, so nothing has to be checked in Strava. */
+export function runStatus(run: RecentRun) {
+  if (run.outcome === 'applied') return 'Updated'
+  if (run.outcome === 'failed') return 'Failed attempt'
+  if (run.skip_reason === 'sport_mismatch') return `Not ${sportLabel(run.rule_sport_type).toLowerCase()}`
+  if (run.skip_reason === 'already_set') {
+    return run.rule_type === 'mute_activity' ? 'Already muted' : run.rule_type === 'mark_commute' ? 'Already a commute' : 'Already has this title'
+  }
+  return 'No change needed'
+}

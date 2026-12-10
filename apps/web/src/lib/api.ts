@@ -23,6 +23,8 @@ export interface AutomationSummary extends AutomationDefinition {
   last_outcome: 'applied' | 'skipped' | 'failed' | null
 }
 
+export type RecentRun = AutomationDashboard['recent_runs'][number]
+
 export interface AutomationDashboard {
   automations: AutomationSummary[]
   recent_runs: Array<{
@@ -33,6 +35,12 @@ export interface AutomationDashboard {
     last_run_at: string
     checked: boolean
     updated: boolean
+    rule_type: AutomationType
+    rule_sport_type: string
+    /** Saved since run details were added; null on older runs. */
+    activity_name: string | null
+    activity_sport_type: string | null
+    skip_reason: 'sport_mismatch' | 'already_set' | null
   }>
   automation_configured: boolean
   max_automations: number

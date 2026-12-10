@@ -44,17 +44,30 @@ type automationRun struct {
 	SubscriptionID int64  `json:"subscription_id"`
 	Checked        bool   `json:"checked"`
 	Outcome        string `json:"outcome"`
+	// Reason says why a skipped run made no change: sport_mismatch or already_set.
+	Reason string `json:"reason,omitempty"`
 }
 
-func recordAutomationRuns(ctx context.Context, c config, ownerID, activityID int64, runs []automationRun) error {
-	if len(runs) == 1 {
-		run := runs[0]
-		return recordAutomationRun(ctx, c, ownerID, run.SubscriptionID, activityID, run.Checked, run.Outcome)
-	}
-	_, err := dbRequest(ctx, c, http.MethodPost, "rpc/record_automation_runs", map[string]any{
-		"p_owner_id": ownerID, "p_activity_id": activityID, "p_runs": runs,
+// runActivity is what the dashboard shows to identify an activity. It is
+// empty when the activity could not be fetched.
+type runActivity struct {
+	Name      string
+	SportType string
+}
+
+func recordAutomationRuns(ctx context.Context, c config, ownerID, activityID int64, details runActivity, runs []automationRun) error {
+	_, err := dbRequest(ctx, c, http.MethodPost, "rpc/record_automation_runs_v2", map[string]any{
+		"p_owner_id": ownerID, "p_activity_id": activityID, "p_activity_name": details.Name,
+		"p_activity_sport_type": details.SportType, "p_runs": runs,
 	}, nil, nil)
 	return err
+}
+
+func skipReason(rule automationSubscription, a activity) string {
+	if rule = rule.normalized(); rule.SportType != "*" && rule.SportType != a.SportType {
+		return "sport_mismatch"
+	}
+	return "already_set"
 }
 
 // All conditions use the original activity. Each supported action owns one
@@ -90,7 +103,8 @@ func confirmsChange(a activity, field string, value any) bool {
 	return false
 }
 
-func applyAutomations(ctx context.Context, token string, a activity, rules []automationSubscription, runs []automationRun) error {
+// applyAutomations updates details.Name when Strava confirms a new title.
+func applyAutomations(ctx context.Context, token string, a activity, rules []automationSubscription, runs []automationRun, details *runActivity) error {
 	changes := map[string]any{}
 	fields := make([]string, len(rules))
 	for i, rule := range rules {
@@ -99,7 +113,7 @@ func applyAutomations(ctx context.Context, token string, a activity, rules []aut
 			return err
 		}
 		if !needed {
-			runs[i].Outcome = "skipped"
+			runs[i].Outcome, runs[i].Reason = "skipped", skipReason(rule, a)
 			continue
 		}
 		if previous, exists := changes[field]; exists && previous != value {
@@ -120,6 +134,9 @@ func applyAutomations(ctx context.Context, token string, a activity, rules []aut
 	}
 	if updated.ID != a.ID || updated.Athlete.ID != a.Athlete.ID {
 		return errors.New("activity update ownership mismatch")
+	}
+	if updated.Name != "" {
+		details.Name = updated.Name
 	}
 	var confirmationErr error
 	for i, field := range fields {

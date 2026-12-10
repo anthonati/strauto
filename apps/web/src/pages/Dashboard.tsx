@@ -3,7 +3,7 @@ import { Activity, ArrowUpRight, Plus, RefreshCw, Sparkles } from 'lucide-react'
 import { AutomationCard } from '../components/AutomationCard'
 import { AutomationEditor } from '../components/AutomationEditor'
 import { deleteAutomation, disconnect, getAutomations, saveAutomation, type AutomationDashboard, type AutomationDefinition, type AutomationSummary, type ConnectedAthlete } from '../lib/api'
-import { templates } from '../lib/automations'
+import { runStatus, sportLabel, templates } from '../lib/automations'
 
 const AutomationChart = lazy(() => import('../components/AutomationChart'))
 
@@ -157,8 +157,8 @@ export function Dashboard({ athlete, onDisconnect }: DashboardProps) {
           <div className='border-b border-slate-100 dark:border-slate-800 px-5 py-5 sm:px-6'><h2 id='recent-heading' className='font-semibold text-slate-900 dark:text-slate-100'>Recent runs</h2><p className='mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400'>Latest result for each activity and automation. Retries update the same entry. Refreshes every 30 seconds while you’re viewing the dashboard.</p></div>
           {dashboard.recent_runs.length === 0 ? <p className='px-6 py-8 text-center text-sm text-slate-500 dark:text-slate-400'>No runs yet. New uploads will appear here after an active rule checks them.</p> : <ul className='divide-y divide-slate-100 dark:divide-slate-800'>
             {dashboard.recent_runs.map((run) => <li key={`${run.automation_id}-${run.activity_id}`} className='flex flex-wrap items-center justify-between gap-3 px-5 py-4 sm:px-6'>
-              <div className='min-w-0'><p className='break-words text-sm font-medium text-slate-800 dark:text-slate-200'>{run.automation_name}</p><p className='mt-1 text-xs text-slate-500 dark:text-slate-400'><time dateTime={run.last_run_at}>{new Date(run.last_run_at).toLocaleString()}</time> · <a href={`https://www.strava.com/activities/${run.activity_id}`} target='_blank' rel='noopener noreferrer' className='underline underline-offset-2 hover:text-orange-700 dark:hover:text-orange-400'>View on Strava</a></p></div>
-              <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${run.outcome === 'applied' ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300' : run.outcome === 'failed' ? 'bg-red-50 dark:bg-red-950/50 text-red-700 dark:text-red-400' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'}`}>{run.outcome === 'applied' ? 'Updated' : run.outcome === 'failed' ? 'Failed attempt' : 'No change needed'}</span>
+              <div className='min-w-0'><p className='break-words text-sm font-medium text-slate-800 dark:text-slate-200'>{run.activity_name || 'Strava activity'}</p><p className='mt-1 text-xs text-slate-500 dark:text-slate-400'>{run.activity_sport_type && <>{sportLabel(run.activity_sport_type)} · </>}<span className='break-words'>{run.automation_name}</span> · <time dateTime={run.last_run_at}>{new Date(run.last_run_at).toLocaleString()}</time> · <a href={`https://www.strava.com/activities/${run.activity_id}`} target='_blank' rel='noopener noreferrer' className='underline underline-offset-2 hover:text-orange-700 dark:hover:text-orange-400'>View on Strava</a></p></div>
+              <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${run.outcome === 'applied' ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300' : run.outcome === 'failed' ? 'bg-red-50 dark:bg-red-950/50 text-red-700 dark:text-red-400' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'}`}>{runStatus(run)}</span>
             </li>)}
           </ul>}
         </section>}

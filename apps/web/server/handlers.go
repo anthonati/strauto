@@ -314,6 +314,12 @@ func Webhook(w http.ResponseWriter, r *http.Request) {
 			safeError(w, err)
 			return
 		}
+	} else if event.ObjectType == "activity" && event.AspectType == "update" && event.ObjectID > 0 && (event.Updates["title"] != "" || event.Updates["type"] != "") {
+		// Keep recent runs recognizable after an edit in Strava. Rules are not re-run.
+		if err := updateRunActivity(ctx, c, event.OwnerID, event.ObjectID, event.Updates["title"], event.Updates["type"]); err != nil {
+			safeError(w, err)
+			return
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
@@ -382,9 +388,10 @@ func processEvent(r *http.Request, c config, event queuedEvent) (processErr erro
 	for i, rule := range rules {
 		runs[i] = automationRun{SubscriptionID: rule.ID, Outcome: "failed"}
 	}
+	var details runActivity
 	defer func() {
 		// Do not acknowledge the queue row until its dashboard history is saved.
-		if err := recordAutomationRuns(r.Context(), c, a.ID, event.ActivityID, runs); err != nil {
+		if err := recordAutomationRuns(r.Context(), c, a.ID, event.ActivityID, details, runs); err != nil {
 			processErr = errors.Join(processErr, err)
 		}
 	}()
@@ -405,8 +412,9 @@ func processEvent(r *http.Request, c config, event queuedEvent) (processErr erro
 	if activity.ID != event.ActivityID || activity.Athlete.ID != event.OwnerID {
 		return errors.New("activity ownership mismatch")
 	}
+	details = runActivity{Name: activity.Name, SportType: activity.SportType}
 	for i := range runs {
 		runs[i].Checked = true
 	}
-	return applyAutomations(r.Context(), a.AccessToken, activity, rules, runs)
+	return applyAutomations(r.Context(), a.AccessToken, activity, rules, runs, &details)
 }
