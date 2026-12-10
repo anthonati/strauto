@@ -58,6 +58,8 @@ From `apps/web`, run `go test ./...`, `go vet ./...`, `pnpm lint`, `pnpm test` a
 
 `pnpm test` runs the frontend tests with Vitest and Testing Library. They render the real pages against a fake API (`src/test/fakeApi.ts`) and use them the way a person would: by visible labels, buttons and messages.
 
+`pnpm build && pnpm test:e2e` runs the browser tests with Playwright against the production build, on desktop and phone sizes, with the API faked in the browser (`e2e/fakeApi.ts`). They check what only a real browser shows: the chart's bars render, a rule survives a reload, and the dark theme and page widths are right. Locally they use an installed Chrome; CI installs Playwright's Chromium.
+
 The database tests in `supabase/tests/` create roles and test data, so only run them against a fresh, disposable Postgres cluster. Never run them against a real project:
 
 ```sh
