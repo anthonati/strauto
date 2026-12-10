@@ -59,5 +59,5 @@ From `apps/web`, run `go test ./...`, `go vet ./...`, `pnpm lint` and `pnpm buil
 The database tests in `supabase/tests/` create roles and test data, so only run them against a fresh, disposable Postgres cluster. Never run them against a real project:
 
 ```sh
-psql -v ON_ERROR_STOP=1 -f supabase/tests/automation_builder.sql "$DATABASE_URL"   # runs every suite
+psql -v ON_ERROR_STOP=1 -f supabase/tests/run_details.sql "$DATABASE_URL"   # runs every suite
 ```

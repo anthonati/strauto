@@ -123,6 +123,12 @@ type recentRun struct {
 	LastRunAt      string `json:"last_run_at"`
 	Checked        bool   `json:"checked"`
 	Updated        bool   `json:"updated"`
+	RuleType       string `json:"rule_type"`
+	RuleSportType  string `json:"rule_sport_type"`
+	// Saved when the run was recorded; empty for runs recorded before 006.
+	ActivityName      string `json:"activity_name"`
+	ActivitySportType string `json:"activity_sport_type"`
+	SkipReason        string `json:"skip_reason"`
 }
 
 type automationOverview struct {
@@ -135,6 +141,10 @@ func automationDashboard(ctx context.Context, c config, ownerID int64) (automati
 	_, err := dbRequest(ctx, c, http.MethodPost, "rpc/automation_overview", map[string]any{"p_owner_id": ownerID}, nil, &data)
 	for i := range data.Automations {
 		data.Automations[i].automationSubscription = data.Automations[i].automationSubscription.normalized()
+	}
+	for i, run := range data.RecentRuns {
+		rule := automationSubscription{RuleType: run.RuleType, SportType: run.RuleSportType, Name: run.AutomationName}.normalized()
+		data.RecentRuns[i].RuleType, data.RecentRuns[i].RuleSportType = rule.RuleType, rule.SportType
 	}
 	return data, err
 }
@@ -159,14 +169,6 @@ func deleteAutomation(ctx context.Context, c config, ownerID, id int64) (bool, e
 	var deleted bool
 	_, err := dbRequest(ctx, c, http.MethodPost, "rpc/delete_automation", map[string]any{"p_owner_id": ownerID, "p_id": id}, nil, &deleted)
 	return deleted, err
-}
-
-func recordAutomationRun(ctx context.Context, c config, ownerID, subscriptionID, activityID int64, checked bool, outcome string) error {
-	_, err := dbRequest(ctx, c, http.MethodPost, "rpc/record_automation_run", map[string]any{
-		"p_owner_id": ownerID, "p_subscription_id": subscriptionID,
-		"p_activity_id": activityID, "p_checked": checked, "p_outcome": outcome,
-	}, nil, nil)
-	return err
 }
 
 func saveAthlete(ctx context.Context, c config, token stravaToken, scopes string) error {

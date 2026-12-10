@@ -6,7 +6,7 @@ The message `server configuration is incomplete` means the Go API cannot read it
 
 ## 1. Prepare the external projects
 
-Create a Supabase project and apply [`001_initial.sql`](../supabase/001_initial.sql), [`002_automation_history.sql`](../supabase/002_automation_history.sql), [`003_queue_operations.sql`](../supabase/003_queue_operations.sql), [`004_automation_chart.sql`](../supabase/004_automation_chart.sql), and [`005_automation_builder.sql`](../supabase/005_automation_builder.sql) in order. In Supabase **Project Settings → API Keys**, create a secret key (`sb_secret_...`) for the server. The legacy service-role JWT is supported through `SUPABASE_SERVICE_ROLE_KEY`, but new deployments should use `SUPABASE_SECRET_KEY`. Never put either key in a `VITE_` variable or commit it.
+Create a Supabase project and apply [`001_initial.sql`](../supabase/001_initial.sql), [`002_automation_history.sql`](../supabase/002_automation_history.sql), [`003_queue_operations.sql`](../supabase/003_queue_operations.sql), [`004_automation_chart.sql`](../supabase/004_automation_chart.sql), [`005_automation_builder.sql`](../supabase/005_automation_builder.sql), and [`006_run_details.sql`](../supabase/006_run_details.sql) in order. In Supabase **Project Settings → API Keys**, create a secret key (`sb_secret_...`) for the server. The legacy service-role JWT is supported through `SUPABASE_SERVICE_ROLE_KEY`, but new deployments should use `SUPABASE_SECRET_KEY`. Never put either key in a `VITE_` variable or commit it.
 
 Create a Strava API application in the Strava API dashboard. Set **Authorization Callback Domain** to `strauto.example.com` and obtain its client ID and client secret. The app's callback URL is `https://strauto.example.com/api/oauth_callback`.
 
@@ -102,4 +102,16 @@ Run every suite in a disposable database, never a real project:
 
 ```sh
 psql -v ON_ERROR_STOP=1 -f supabase/tests/automation_builder.sql "$DATABASE_URL"
+```
+
+## 8. Run details
+
+Apply `006_run_details.sql` before deploying the release that shows run details. It adds the activity's title and sport type, and the reason a rule made no change, to each recent run. Recent runs can then say "Not weight training" or "Already muted" instead of "No change needed". The migration only adds columns and functions, so the previous release keeps working after it is applied. Runs recorded earlier have no details and keep the old wording. Activity descriptions and tokens are still not stored, and disconnecting removes the details along with the rest of the run history.
+
+The worker records runs with `record_automation_runs_v2`, which does not exist until the migration is applied, so deploying the release first would stop queue rows from being acknowledged.
+
+Run every suite in a disposable database, never a real project:
+
+```sh
+psql -v ON_ERROR_STOP=1 -f supabase/tests/run_details.sql "$DATABASE_URL"
 ```

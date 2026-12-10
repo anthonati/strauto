@@ -178,10 +178,12 @@ func TestProcessEventMutesMatchingStravaActivity(t *testing.T) {
 		switch {
 		case req.URL.Host == "example.supabase.co" && req.Method == http.MethodGet:
 			body = `[{"id":1,"access_token":"access","refresh_token":"refresh","expires_at":9999999999,"automation_subscriptions":[{"id":11,"rule_type":"mute_weight_training","enabled":true}]}]`
-		case req.URL.Path == "/rest/v1/rpc/record_automation_run":
-			var run map[string]any
-			if err := json.NewDecoder(req.Body).Decode(&run); err != nil || run["p_outcome"] != "applied" || run["p_checked"] != true || run["p_subscription_id"] != float64(11) {
-				t.Errorf("incorrect run history: %v (%v)", run, err)
+		case req.URL.Path == "/rest/v1/rpc/record_automation_runs_v2":
+			var batch struct {
+				Runs []automationRun `json:"p_runs"`
+			}
+			if err := json.NewDecoder(req.Body).Decode(&batch); err != nil || len(batch.Runs) != 1 || batch.Runs[0] != (automationRun{SubscriptionID: 11, Checked: true, Outcome: "applied"}) {
+				t.Errorf("incorrect run history: %+v (%v)", batch, err)
 			}
 			body = `null`
 		case req.URL.Host == "www.strava.com" && req.Method == http.MethodGet:
