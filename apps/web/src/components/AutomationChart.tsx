@@ -72,24 +72,24 @@ export default function AutomationChart({ automations, reloadKey }: AutomationCh
   const summary = total === null ? '' : `${total} ${total === 1 ? 'activity' : 'activities'} updated ${phrase}.`
 
   return (
-    <section aria-labelledby='chart-title' className='rounded-xl border border-orange-100 bg-white p-6 shadow-sm'>
+    <section aria-labelledby='chart-title' className='rounded-xl border border-orange-100 dark:border-orange-900/40 bg-white dark:bg-slate-900 p-6 shadow-sm'>
       <div className='flex flex-wrap items-start justify-between gap-4'>
         <div>
-          <h2 id='chart-title' className='text-sm font-medium text-slate-500'>Successful automations</h2>
-          <p className='mt-1 text-3xl font-bold text-slate-900' aria-live='polite'>
+          <h2 id='chart-title' className='text-sm font-medium text-slate-500 dark:text-slate-400'>Successful automations</h2>
+          <p className='mt-1 text-3xl font-bold text-slate-900 dark:text-slate-100' aria-live='polite'>
             {total ?? '–'}
             <span className='sr-only'> {summary}</span>
           </p>
-          <p aria-hidden='true' className='text-sm text-slate-500'>activities updated {phrase}</p>
+          <p aria-hidden='true' className='text-sm text-slate-500 dark:text-slate-400'>activities updated {phrase}</p>
         </div>
-        <div role='group' aria-label='Time range' className='flex rounded-lg border border-orange-100 p-0.5'>
+        <div role='group' aria-label='Time range' className='flex rounded-lg border border-orange-100 dark:border-orange-900/40 p-0.5'>
           {ranges.map((item) => (
             <button
               key={item.value}
               type='button'
               aria-pressed={range === item.value}
               onClick={() => setRange(item.value)}
-              className={`rounded-md px-2.5 py-1 text-sm font-medium transition-colors ${range === item.value ? 'bg-orange-500 text-white' : 'text-slate-600 hover:bg-orange-50'}`}
+              className={`rounded-md px-2.5 py-1 text-sm font-medium transition-colors ${range === item.value ? 'bg-orange-500 text-white' : 'text-slate-600 dark:text-slate-400 hover:bg-orange-50 dark:hover:bg-orange-950/40'}`}
             >
               {item.label}
             </button>
@@ -99,14 +99,14 @@ export default function AutomationChart({ automations, reloadKey }: AutomationCh
 
       <div className='mt-6' aria-busy={loading}>
         {error ? (
-          <p role='alert' className='text-red-700'>
+          <p role='alert' className='text-red-700 dark:text-red-400'>
             Could not load the chart. {error}{' '}
             <button type='button' onClick={() => setAttempt((n) => n + 1)} className='underline'>Try again</button>
           </p>
         ) : !stats || (loading && stats.range !== range) ? (
-          <div role='status' className='h-52 animate-pulse rounded-lg bg-orange-50'><span className='sr-only'>Loading chart…</span></div>
+          <div role='status' className='h-52 animate-pulse rounded-lg bg-orange-50 dark:bg-orange-950/40'><span className='sr-only'>Loading chart…</span></div>
         ) : stats.total === 0 ? (
-          <div className='flex h-52 items-center justify-center rounded-lg bg-orange-50/60 text-center text-slate-500'>
+          <div className='flex h-52 items-center justify-center rounded-lg bg-orange-50/60 dark:bg-orange-950/30 text-center text-slate-500 dark:text-slate-400'>
             No activities updated {phrase}.
           </div>
         ) : (
@@ -117,7 +117,7 @@ export default function AutomationChart({ automations, reloadKey }: AutomationCh
                 <XAxis dataKey='label' tickLine={false} axisLine={false} tickMargin={8} minTickGap={16} />
                 <YAxis allowDecimals={false} tickLine={false} axisLine={false} width={40} />
                 <ChartTooltip
-                  cursor={{ fill: 'var(--color-orange-50, #fff7ed)' }}
+                  cursor={{ fill: 'var(--chart-cursor)' }}
                   content={<ChartTooltipContent labelFormatter={(_, payload) => payload?.[0]?.payload?.longLabel} />}
                 />
                 {automations.map((automation, index) => (

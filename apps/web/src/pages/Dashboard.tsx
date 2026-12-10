@@ -114,59 +114,59 @@ export function Dashboard({ athlete, onDisconnect }: DashboardProps) {
   const totals = dashboard?.automations.reduce((total, rule) => ({ checked: total.checked + rule.activities_checked, updated: total.updated + rule.activities_updated, failed: total.failed + rule.failed_activities }), { checked: 0, updated: 0, failed: 0 })
 
   return (
-    <main className='min-h-screen bg-[#faf9f6] px-4 py-8 sm:px-6 sm:py-10'>
+    <main className='min-h-screen bg-[#faf9f6] dark:bg-slate-950 px-4 py-8 sm:px-6 sm:py-10'>
       <div className='mx-auto max-w-5xl'>
-        <header className='mb-12 flex items-center justify-between gap-4 border-b border-slate-200 pb-6'>
-          <a href='/' aria-label='Strauto home' className='flex items-center gap-2.5 text-xl font-bold tracking-tight text-slate-900'><span className='rounded-xl bg-orange-600 p-2 text-white'><Activity size={22} aria-hidden='true' /></span>Strauto</a>
-          <div className='text-right'><p className='text-sm font-medium text-slate-700'>{athlete.first_name} {athlete.last_name}</p><button onClick={leave} disabled={busy || refreshing} className='mt-1 text-xs text-slate-500 underline underline-offset-4 disabled:opacity-50'>Disconnect Strava</button></div>
+        <header className='mb-12 flex items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-6'>
+          <a href='/' aria-label='Strauto home' className='flex items-center gap-2.5 text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100'><span className='rounded-xl bg-orange-600 p-2 text-white'><Activity size={22} aria-hidden='true' /></span>Strauto</a>
+          <div className='text-right'><p className='text-sm font-medium text-slate-700 dark:text-slate-300'>{athlete.first_name} {athlete.last_name}</p><button onClick={leave} disabled={busy || refreshing} className='mt-1 text-xs text-slate-500 dark:text-slate-400 underline underline-offset-4 disabled:opacity-50'>Disconnect Strava</button></div>
         </header>
         <div className='mb-8 flex flex-wrap items-end justify-between gap-5'>
-          <div><p className='mb-2 text-xs font-semibold uppercase tracking-widest text-orange-700'>Set it once. Keep moving.</p><h1 className='text-3xl font-semibold tracking-tight text-slate-900 sm:text-4xl'>Your automations</h1><p className='mt-3 max-w-xl text-sm leading-relaxed text-slate-600'>Choose what happens after an upload. A quieter feed, a familiar title, or a commute tagged for you.</p></div>
+          <div><p className='mb-2 text-xs font-semibold uppercase tracking-widest text-orange-700 dark:text-orange-400'>Set it once. Keep moving.</p><h1 className='text-3xl font-semibold tracking-tight text-slate-900 dark:text-slate-100 sm:text-4xl'>Your automations</h1><p className='mt-3 max-w-xl text-sm leading-relaxed text-slate-600 dark:text-slate-400'>Choose what happens after an upload. A quieter feed, a familiar title, or a commute tagged for you.</p></div>
           <button ref={addButton} onClick={() => edit({ id: 0, name: '', rule_type: 'mute_activity', sport_type: 'WeightTraining', action_value: '', enabled: true })} disabled={unavailable || atLimit || !!editor} className='flex items-center gap-2 rounded-xl bg-orange-600 px-4 py-3 text-sm font-semibold text-white shadow-sm hover:bg-orange-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-600 disabled:opacity-50'><Plus size={17} aria-hidden='true' />Add automation</button>
         </div>
         {totals && <section aria-label='Automation overview' className='mb-8'>
-          <div className='mb-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500'><span>Across your automations · All time</span><span>Counted once per activity, per automation</span></div>
+          <div className='mb-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400'><span>Across your automations · All time</span><span>Counted once per activity, per automation</span></div>
           <dl className='grid grid-cols-2 gap-3 lg:grid-cols-4'>
-            {[['Active rules', activeCount], ['Rule checks', totals.checked], ['Confirmed updates', totals.updated], ['Failed activity runs', totals.failed]].map(([label, value]) => <div key={label} className='rounded-xl border border-slate-200 bg-white p-4'><dt className='text-xs font-medium text-slate-500'>{label}</dt><dd className={`mt-2 text-3xl font-semibold tabular-nums ${label === 'Failed activity runs' && totals.failed > 0 ? 'text-red-700' : 'text-slate-900'}`}>{value.toLocaleString()}</dd></div>)}
+            {[['Active rules', activeCount], ['Rule checks', totals.checked], ['Confirmed updates', totals.updated], ['Failed activity runs', totals.failed]].map(([label, value]) => <div key={label} className='rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4'><dt className='text-xs font-medium text-slate-500 dark:text-slate-400'>{label}</dt><dd className={`mt-2 text-3xl font-semibold tabular-nums ${label === 'Failed activity runs' && totals.failed > 0 ? 'text-red-700 dark:text-red-400' : 'text-slate-900 dark:text-slate-100'}`}>{value.toLocaleString()}</dd></div>)}
           </dl>
         </section>}
         {dashboard && dashboard.automations.length > 0 && (
           <div className='mb-8'>
-            <Suspense fallback={<div className='h-80 animate-pulse rounded-xl border border-orange-100 bg-white' />}>
+            <Suspense fallback={<div className='h-80 animate-pulse rounded-xl border border-orange-100 dark:border-orange-900/40 bg-white dark:bg-slate-900' />}>
               <AutomationChart automations={dashboard.automations} reloadKey={reloadKey} />
             </Suspense>
           </div>
         )}
         {editor && <AutomationEditor key={editor.key} initial={editor.rule} configured={dashboard?.automation_configured ?? false} busy={busy} error={error} onSave={save} onCancel={closeEditor} />}
-        <div role='status' className='mb-4 text-sm text-emerald-800'>{message}</div>
-        {!editor && error && <p role='alert' className='mb-4 text-sm text-red-700'>{error}</p>}
+        <div role='status' className='mb-4 text-sm text-emerald-800 dark:text-emerald-300'>{message}</div>
+        {!editor && error && <p role='alert' className='mb-4 text-sm text-red-700 dark:text-red-400'>{error}</p>}
         <div className='mb-4 flex items-center justify-between gap-4'>
-          <p className='text-sm text-slate-500'>{dashboard ? `${activeCount} active · ${dashboard.automations.length - activeCount} paused` : 'Your rules'}</p>
-          <button onClick={refresh} disabled={busy || refreshing || !!editor} className='flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium text-slate-500 hover:bg-slate-100 disabled:opacity-50'><RefreshCw size={13} aria-hidden='true' />{refreshing ? 'Refreshing…' : 'Refresh history'}</button>
+          <p className='text-sm text-slate-500 dark:text-slate-400'>{dashboard ? `${activeCount} active · ${dashboard.automations.length - activeCount} paused` : 'Your rules'}</p>
+          <button onClick={refresh} disabled={busy || refreshing || !!editor} className='flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50'><RefreshCw size={13} aria-hidden='true' />{refreshing ? 'Refreshing…' : 'Refresh history'}</button>
         </div>
         <div aria-busy={refreshing}>
-          {!dashboard && refreshing && <p role='status' className='py-12 text-center text-slate-600'>Loading your automations…</p>}
-          {loadError && <p role='alert' className='mb-4 text-sm text-red-700'>Could not load automations. {loadError} Use Refresh history to try again.</p>}
+          {!dashboard && refreshing && <p role='status' className='py-12 text-center text-slate-600 dark:text-slate-400'>Loading your automations…</p>}
+          {loadError && <p role='alert' className='mb-4 text-sm text-red-700 dark:text-red-400'>Could not load automations. {loadError} Use Refresh history to try again.</p>}
           <div className='grid items-start gap-4 md:grid-cols-2'>
             {dashboard?.automations.map((automation) => <AutomationCard key={automation.id} automation={automation} configured={dashboard.automation_configured} busy={unavailable || !!editor} onToggle={() => save({ ...definition(automation), enabled: !automation.enabled })} onEdit={() => edit(automation)} onDelete={() => remove(automation)} />)}
           </div>
-          {dashboard && dashboard.automations.length === 0 && <div className='rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-10 text-center'><Sparkles size={24} className='mx-auto mb-3 text-orange-600' aria-hidden='true' /><h2 className='text-lg font-semibold text-slate-900'>A little less work after your workout.</h2><p className='mt-2 text-sm text-slate-500'>Add your first automation, or start with an idea below.</p></div>}
+          {dashboard && dashboard.automations.length === 0 && <div className='rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-6 py-10 text-center'><Sparkles size={24} className='mx-auto mb-3 text-orange-600 dark:text-orange-400' aria-hidden='true' /><h2 className='text-lg font-semibold text-slate-900 dark:text-slate-100'>A little less work after your workout.</h2><p className='mt-2 text-sm text-slate-500 dark:text-slate-400'>Add your first automation, or start with an idea below.</p></div>}
         </div>
-        {atLimit && <p className='mt-4 text-sm text-slate-500'>You have reached the limit of {dashboard?.max_automations} automations. Delete one to make room for a new rule.</p>}
-        {dashboard && <section aria-labelledby='recent-heading' className='mt-8 rounded-2xl border border-slate-200 bg-white'>
-          <div className='border-b border-slate-100 px-5 py-5 sm:px-6'><h2 id='recent-heading' className='font-semibold text-slate-900'>Recent runs</h2><p className='mt-1 text-xs leading-relaxed text-slate-500'>Latest result for each activity and automation. Retries update the same entry. Refreshes every 30 seconds while you’re viewing the dashboard.</p></div>
-          {dashboard.recent_runs.length === 0 ? <p className='px-6 py-8 text-center text-sm text-slate-500'>No runs yet. New uploads will appear here after an active rule checks them.</p> : <ul className='divide-y divide-slate-100'>
+        {atLimit && <p className='mt-4 text-sm text-slate-500 dark:text-slate-400'>You have reached the limit of {dashboard?.max_automations} automations. Delete one to make room for a new rule.</p>}
+        {dashboard && <section aria-labelledby='recent-heading' className='mt-8 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900'>
+          <div className='border-b border-slate-100 dark:border-slate-800 px-5 py-5 sm:px-6'><h2 id='recent-heading' className='font-semibold text-slate-900 dark:text-slate-100'>Recent runs</h2><p className='mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400'>Latest result for each activity and automation. Retries update the same entry. Refreshes every 30 seconds while you’re viewing the dashboard.</p></div>
+          {dashboard.recent_runs.length === 0 ? <p className='px-6 py-8 text-center text-sm text-slate-500 dark:text-slate-400'>No runs yet. New uploads will appear here after an active rule checks them.</p> : <ul className='divide-y divide-slate-100 dark:divide-slate-800'>
             {dashboard.recent_runs.map((run) => <li key={`${run.automation_id}-${run.activity_id}`} className='flex flex-wrap items-center justify-between gap-3 px-5 py-4 sm:px-6'>
-              <div className='min-w-0'><p className='break-words text-sm font-medium text-slate-800'>{run.automation_name}</p><p className='mt-1 text-xs text-slate-500'><time dateTime={run.last_run_at}>{new Date(run.last_run_at).toLocaleString()}</time> · <a href={`https://www.strava.com/activities/${run.activity_id}`} target='_blank' rel='noopener noreferrer' className='underline underline-offset-2 hover:text-orange-700'>View on Strava</a></p></div>
-              <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${run.outcome === 'applied' ? 'bg-emerald-50 text-emerald-800' : run.outcome === 'failed' ? 'bg-red-50 text-red-700' : 'bg-slate-100 text-slate-600'}`}>{run.outcome === 'applied' ? 'Updated' : run.outcome === 'failed' ? 'Failed attempt' : 'No change needed'}</span>
+              <div className='min-w-0'><p className='break-words text-sm font-medium text-slate-800 dark:text-slate-200'>{run.automation_name}</p><p className='mt-1 text-xs text-slate-500 dark:text-slate-400'><time dateTime={run.last_run_at}>{new Date(run.last_run_at).toLocaleString()}</time> · <a href={`https://www.strava.com/activities/${run.activity_id}`} target='_blank' rel='noopener noreferrer' className='underline underline-offset-2 hover:text-orange-700 dark:hover:text-orange-400'>View on Strava</a></p></div>
+              <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${run.outcome === 'applied' ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-800 dark:text-emerald-300' : run.outcome === 'failed' ? 'bg-red-50 dark:bg-red-950/50 text-red-700 dark:text-red-400' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'}`}>{run.outcome === 'applied' ? 'Updated' : run.outcome === 'failed' ? 'Failed attempt' : 'No change needed'}</span>
             </li>)}
           </ul>}
         </section>}
         {!editor && <section aria-labelledby='templates-heading' className='mt-10'>
-          <h2 id='templates-heading' className='text-sm font-semibold text-slate-800'>Start with an idea</h2><p className='mt-1 text-xs text-slate-500'>Choose a starting point, then make it yours before saving.</p>
-          <div className='mt-4 grid gap-3 sm:grid-cols-3'>{templates.map((template) => <button key={template.label} onClick={() => edit(template.rule)} disabled={unavailable || atLimit} className='group rounded-xl border border-slate-200 bg-white/60 p-4 text-left hover:border-orange-300 hover:bg-white focus-visible:outline-orange-600 disabled:opacity-50'><span className='flex items-center justify-between gap-2 text-sm font-medium text-slate-800'>{template.label}<ArrowUpRight size={15} className='shrink-0 text-slate-400 group-hover:text-orange-600' aria-hidden='true' /></span><span className='mt-2 block text-xs leading-relaxed text-slate-500'>{template.description}</span></button>)}</div>
+          <h2 id='templates-heading' className='text-sm font-semibold text-slate-800 dark:text-slate-200'>Start with an idea</h2><p className='mt-1 text-xs text-slate-500 dark:text-slate-400'>Choose a starting point, then make it yours before saving.</p>
+          <div className='mt-4 grid gap-3 sm:grid-cols-3'>{templates.map((template) => <button key={template.label} onClick={() => edit(template.rule)} disabled={unavailable || atLimit} className='group rounded-xl border border-slate-200 dark:border-slate-800 bg-white/60 dark:bg-slate-900/60 p-4 text-left hover:border-orange-300 dark:hover:border-orange-700 hover:bg-white dark:hover:bg-slate-900 focus-visible:outline-orange-600 disabled:opacity-50'><span className='flex items-center justify-between gap-2 text-sm font-medium text-slate-800 dark:text-slate-200'>{template.label}<ArrowUpRight size={15} className='shrink-0 text-slate-400 dark:text-slate-500 group-hover:text-orange-600 dark:group-hover:text-orange-400' aria-hidden='true' /></span><span className='mt-2 block text-xs leading-relaxed text-slate-500 dark:text-slate-400'>{template.description}</span></button>)}</div>
         </section>}
-        <footer className='mt-10 space-y-2 border-t border-slate-200 pt-5 text-xs leading-relaxed text-slate-500'>
+        <footer className='mt-10 space-y-2 border-t border-slate-200 dark:border-slate-800 pt-5 text-xs leading-relaxed text-slate-500 dark:text-slate-400'>
           <p>Each activity counts once per automation. Editing or pausing keeps its history. Changes already made in Strava are not undone.</p>
           <p>Muting happens after upload, so activities may appear briefly in feeds. It does not change who can see them on your profile.</p>
         </footer>
