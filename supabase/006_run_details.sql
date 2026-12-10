@@ -51,6 +51,26 @@ begin
 end;
 $$;
 
+-- Keeps saved details current when the athlete edits an activity in Strava.
+-- Fed by Strava's activity update webhook, so it costs no API calls. It only
+-- changes runs that already exist and never re-runs rules. A skip reason
+-- still describes the activity as it was when the rule checked it.
+create or replace function public.update_run_activity(
+  p_owner_id bigint, p_activity_id bigint, p_activity_name text, p_activity_sport_type text
+)
+returns integer language sql security definer set search_path = public
+as $$
+  with changed as (
+    update public.automation_runs r set
+      activity_name = coalesce(left(nullif(btrim(p_activity_name), ''), 255), r.activity_name),
+      activity_sport_type = coalesce(left(nullif(btrim(p_activity_sport_type), ''), 64), r.activity_sport_type)
+    from public.automation_subscriptions s
+    where s.id = r.subscription_id and s.owner_id = p_owner_id and r.activity_id = p_activity_id
+    returning 1
+  )
+  select count(*)::integer from changed;
+$$;
+
 -- Same shape as 005 plus the run details and the rule they were checked against.
 create or replace function public.automation_overview(p_owner_id bigint)
 returns jsonb language sql stable security definer set search_path = public
@@ -71,6 +91,8 @@ $$;
 
 revoke all on function public.record_automation_runs_v2(bigint, bigint, text, text, jsonb) from public, anon, authenticated;
 revoke all on function public.automation_overview(bigint) from public, anon, authenticated;
+revoke all on function public.update_run_activity(bigint, bigint, text, text) from public, anon, authenticated;
+grant execute on function public.update_run_activity(bigint, bigint, text, text) to service_role;
 grant execute on function public.record_automation_runs_v2(bigint, bigint, text, text, jsonb) to service_role;
 grant execute on function public.automation_overview(bigint) to service_role;
 

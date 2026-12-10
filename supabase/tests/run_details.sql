@@ -14,6 +14,7 @@ declare
   item record;
   overview jsonb;
   recent jsonb;
+  changed integer;
 begin
   -- Rows recorded before 006 keep their counts and have no details.
   select * into strict item from public.automation_dashboard_v2(2);
@@ -91,6 +92,20 @@ begin
   assert not exists (select 1 from jsonb_array_elements(public.automation_overview(3)->'recent_runs') v
     where v->>'activity_name' = 'Lunch Ride'), 'overview exposed another athlete''s runs';
 
+  -- Edits in Strava refresh every run of that activity, title and type separately.
+  changed := public.update_run_activity(5, 100, 'Hill repeats', '');
+  assert changed = 2, 'title edit did not reach every rule''s run';
+  assert (select bool_and(activity_name = 'Hill repeats' and activity_sport_type = 'Ride')
+    from public.automation_runs where activity_id = 100), 'title edit not saved or type lost';
+  perform public.update_run_activity(5, 100, null, 'WeightTraining');
+  select * into strict item from public.automation_runs where subscription_id = mute and activity_id = 100;
+  assert item.activity_name = 'Hill repeats' and item.activity_sport_type = 'WeightTraining'
+    and item.skip_reason = 'sport_mismatch' and item.outcome = 'skipped' and not item.updated,
+    'type edit changed more than the details';
+  assert public.update_run_activity(5, 999, 'Unknown', 'Run') = 0, 'edit created a run';
+  assert public.update_run_activity(3, 100, 'Not mine', 'Run') = 0, 'another athlete edited these runs';
+  assert not exists (select 1 from public.automation_runs where activity_id = 999), 'edit inserted a row';
+
   -- Disconnecting still removes the details with the runs.
   delete from public.athletes where id = 5;
   assert not exists (select 1 from public.automation_runs where activity_name in ('Lunch Ride', 'Easy run', 'Morning Weights')),
@@ -100,11 +115,15 @@ $$;
 
 set local role service_role;
 select public.record_automation_runs_v2(999, 1, 'x', 'Run', '[]'::jsonb);
+select public.update_run_activity(999, 1, 'x', 'Run');
 reset role;
 do $$
 begin
   assert not has_function_privilege('anon', 'public.record_automation_runs_v2(bigint, bigint, text, text, jsonb)', 'execute'),
     'anonymous callers can record runs';
+  assert not has_function_privilege('anon', 'public.update_run_activity(bigint, bigint, text, text)', 'execute')
+    and not has_function_privilege('authenticated', 'public.update_run_activity(bigint, bigint, text, text)', 'execute'),
+    'clients can edit run details';
   assert not has_function_privilege('authenticated', 'public.automation_overview(bigint)', 'execute'),
     'signed-in database users can read overviews directly';
 end;

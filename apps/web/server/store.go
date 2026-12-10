@@ -171,6 +171,16 @@ func deleteAutomation(ctx context.Context, c config, ownerID, id int64) (bool, e
 	return deleted, err
 }
 
+// updateRunActivity copies a title or sport type edited in Strava onto runs
+// already recorded for that activity.
+func updateRunActivity(ctx context.Context, c config, ownerID, activityID int64, name, sportType string) error {
+	_, err := dbRequest(ctx, c, http.MethodPost, "rpc/update_run_activity", map[string]any{
+		"p_owner_id": ownerID, "p_activity_id": activityID,
+		"p_activity_name": name, "p_activity_sport_type": sportType,
+	}, nil, nil)
+	return err
+}
+
 func saveAthlete(ctx context.Context, c config, token stravaToken, scopes string) error {
 	row := map[string]any{
 		"id": token.Athlete.ID, "first_name": token.Athlete.FirstName,

@@ -106,7 +106,7 @@ psql -v ON_ERROR_STOP=1 -f supabase/tests/automation_builder.sql "$DATABASE_URL"
 
 ## 8. Run details
 
-Apply `006_run_details.sql` before deploying the release that shows run details. It adds the activity's title and sport type, and the reason a rule made no change, to each recent run. Recent runs can then say "Not weight training" or "Already muted" instead of "No change needed". The migration only adds columns and functions, so the previous release keeps working after it is applied. Runs recorded earlier have no details and keep the old wording. Activity descriptions and tokens are still not stored, and disconnecting removes the details along with the rest of the run history.
+Apply `006_run_details.sql` before deploying the release that shows run details. It adds the activity's title and sport type, and the reason a rule made no change, to each recent run. Recent runs can then say "Not weight training" or "Already muted" instead of "No change needed". The migration only adds columns and functions, so the previous release keeps working after it is applied. Runs recorded earlier have no details and keep the old wording. When an athlete edits an activity's title or type in Strava, the activity update webhook copies the new value onto runs already recorded for it. This makes no Strava API calls and does not re-run rules, so a skip reason still describes the activity as it was when it was checked. Activity descriptions and tokens are still not stored, and disconnecting removes the details along with the rest of the run history.
 
 The worker records runs with `record_automation_runs_v2`, which does not exist until the migration is applied, so deploying the release first would stop queue rows from being acknowledged.
 

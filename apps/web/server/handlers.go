@@ -314,6 +314,12 @@ func Webhook(w http.ResponseWriter, r *http.Request) {
 			safeError(w, err)
 			return
 		}
+	} else if event.ObjectType == "activity" && event.AspectType == "update" && event.ObjectID > 0 && (event.Updates["title"] != "" || event.Updates["type"] != "") {
+		// Keep recent runs recognizable after an edit in Strava. Rules are not re-run.
+		if err := updateRunActivity(ctx, c, event.OwnerID, event.ObjectID, event.Updates["title"], event.Updates["type"]); err != nil {
+			safeError(w, err)
+			return
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
