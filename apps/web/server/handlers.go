@@ -304,7 +304,10 @@ func Webhook(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 1500*time.Millisecond)
 	defer cancel()
-	if event.ObjectType == "athlete" && event.AspectType == "update" && event.Updates["authorized"] == "false" {
+	// Strava documents only that deauthorization events carry
+	// "authorized": "false", so the aspect type is not relied on. Strava
+	// retries a delivery that does not get a 200, so a failed delete is retried.
+	if event.ObjectType == "athlete" && event.Updates["authorized"] == "false" {
 		if err := deleteAthlete(ctx, c, event.OwnerID); err != nil {
 			safeError(w, err)
 			return

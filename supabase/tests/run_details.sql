@@ -106,10 +106,16 @@ begin
   assert public.update_run_activity(3, 100, 'Not mine', 'Run') = 0, 'another athlete edited these runs';
   assert not exists (select 1 from public.automation_runs where activity_id = 999), 'edit inserted a row';
 
-  -- Disconnecting still removes the details with the runs.
+  -- Disconnecting or deauthorizing deletes the athlete row; everything tied
+  -- to the account goes with it, including work still queued for the worker.
+  insert into public.activity_events (owner_id, activity_id, subscription_id, event_time)
+    values (5, 106, 9, 1);
   delete from public.athletes where id = 5;
   assert not exists (select 1 from public.automation_runs where activity_name in ('Lunch Ride', 'Easy run', 'Morning Weights')),
     'disconnect kept run details';
+  assert not exists (select 1 from public.automation_subscriptions where owner_id = 5), 'disconnect kept rules';
+  assert not exists (select 1 from public.activity_events where owner_id = 5), 'disconnect kept queued work';
+  assert exists (select 1 from public.athletes where id = 3), 'disconnect removed another athlete';
 end;
 $$;
 
