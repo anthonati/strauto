@@ -61,3 +61,5 @@ The database tests in `supabase/tests/` create roles and test data, so only run 
 ```sh
 psql -v ON_ERROR_STOP=1 -f supabase/tests/run_details.sql "$DATABASE_URL"   # runs every suite
 ```
+
+GitHub Actions runs all of these on every pull request and on pushes to `master` (`.github/workflows/ci.yml`). The database suites run there in a throwaway Postgres service container.
