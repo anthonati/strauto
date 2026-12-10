@@ -54,7 +54,9 @@ Export the variables from a private env file kept outside this repo, with `APP_U
 
 ## Tests
 
-From `apps/web`, run `go test ./...`, `go vet ./...`, `pnpm lint` and `pnpm build`.
+From `apps/web`, run `go test ./...`, `go vet ./...`, `pnpm lint`, `pnpm test` and `pnpm build`.
+
+`pnpm test` runs the frontend tests with Vitest and Testing Library. They render the real pages against a fake API (`src/test/fakeApi.ts`) and use them the way a person would: by visible labels, buttons and messages.
 
 The database tests in `supabase/tests/` create roles and test data, so only run them against a fresh, disposable Postgres cluster. Never run them against a real project:
 
