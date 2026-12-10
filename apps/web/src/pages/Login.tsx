@@ -1,10 +1,3 @@
-// import {
-//   Button,
-//   Card,
-//   CardDescription,
-//   CardHeader,
-//   CardTitle,
-// } from '@/components/ui'
 import { Activity } from 'lucide-react'
 import { ConnectWithStrava } from '../components/branding'
 
@@ -45,15 +38,16 @@ export function Login({ error }: LoginProps) {
 
         <div className='mt-8 pt-6 border-t border-slate-200'>
           <h3 className='text-slate-900 mb-3 text-center'>
-            First automation:
+            Your uploads, with less upkeep
           </h3>
           <ul className='space-y-2 text-sm text-slate-600'>
             <li className='flex items-start gap-2'>
               <span className='text-orange-500 mt-0.5 select-none'>
                 ✓
               </span>
-              <span>Mute new Weight Training activities in home and club feeds. They remain visible on your profile according to your Strava privacy setting.</span>
+              <span>Choose an activity type, then mute it in feeds, give it a title, or mark it as a commute.</span>
             </li>
+            <li className='flex items-start gap-2'><span className='mt-0.5 select-none text-orange-500'>✓</span><span>Review each rule before enabling it. Pause or edit it anytime, and see how many activities it has updated.</span></li>
           </ul>
         </div>
       </div>

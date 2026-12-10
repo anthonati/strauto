@@ -27,9 +27,12 @@ type athlete struct {
 }
 
 type automationSubscription struct {
-	ID       int64  `json:"id"`
-	RuleType string `json:"rule_type"`
-	Enabled  bool   `json:"enabled"`
+	ID          int64  `json:"id"`
+	RuleType    string `json:"rule_type"`
+	Name        string `json:"name"`
+	SportType   string `json:"sport_type"`
+	ActionValue string `json:"action_value"`
+	Enabled     bool   `json:"enabled"`
 }
 
 type automationSummary struct {
@@ -112,10 +115,50 @@ func getAthlete(ctx context.Context, c config, id int64) (athlete, error) {
 	return a, nil
 }
 
-func automationDashboard(ctx context.Context, c config, ownerID int64) ([]automationSummary, error) {
-	rows := []automationSummary{}
-	_, err := dbRequest(ctx, c, http.MethodPost, "rpc/automation_dashboard", map[string]any{"p_owner_id": ownerID}, nil, &rows)
-	return rows, err
+type recentRun struct {
+	AutomationID   int64  `json:"automation_id"`
+	AutomationName string `json:"automation_name"`
+	ActivityID     int64  `json:"activity_id"`
+	Outcome        string `json:"outcome"`
+	LastRunAt      string `json:"last_run_at"`
+	Checked        bool   `json:"checked"`
+	Updated        bool   `json:"updated"`
+}
+
+type automationOverview struct {
+	Automations []automationSummary `json:"automations"`
+	RecentRuns  []recentRun         `json:"recent_runs"`
+}
+
+func automationDashboard(ctx context.Context, c config, ownerID int64) (automationOverview, error) {
+	data := automationOverview{Automations: []automationSummary{}, RecentRuns: []recentRun{}}
+	_, err := dbRequest(ctx, c, http.MethodPost, "rpc/automation_overview", map[string]any{"p_owner_id": ownerID}, nil, &data)
+	for i := range data.Automations {
+		data.Automations[i].automationSubscription = data.Automations[i].automationSubscription.normalized()
+	}
+	return data, err
+}
+
+func saveAutomation(ctx context.Context, c config, ownerID int64, rule automationSubscription) (automationSubscription, int, error) {
+	var rows []automationSubscription
+	status, err := dbRequest(ctx, c, http.MethodPost, "rpc/save_automation", map[string]any{
+		"p_owner_id": ownerID, "p_id": rule.ID, "p_name": rule.Name,
+		"p_rule_type": rule.RuleType, "p_sport_type": rule.SportType,
+		"p_action_value": rule.ActionValue, "p_enabled": rule.Enabled,
+	}, nil, &rows)
+	if err != nil {
+		return automationSubscription{}, status, err
+	}
+	if len(rows) != 1 {
+		return automationSubscription{}, 500, errors.New("unexpected automation save result")
+	}
+	return rows[0].normalized(), status, nil
+}
+
+func deleteAutomation(ctx context.Context, c config, ownerID, id int64) (bool, error) {
+	var deleted bool
+	_, err := dbRequest(ctx, c, http.MethodPost, "rpc/delete_automation", map[string]any{"p_owner_id": ownerID, "p_id": id}, nil, &deleted)
+	return deleted, err
 }
 
 func recordAutomationRun(ctx context.Context, c config, ownerID, subscriptionID, activityID int64, checked bool, outcome string) error {
@@ -143,12 +186,6 @@ func updateTokens(ctx context.Context, c config, id int64, token stravaToken) er
 	_, err := dbRequest(ctx, c, http.MethodPatch, path, map[string]any{
 		"access_token": token.AccessToken, "refresh_token": token.RefreshToken, "expires_at": token.ExpiresAt,
 	}, nil, nil)
-	return err
-}
-
-func setMuteRule(ctx context.Context, c config, id int64, enabled bool) error {
-	path := "athletes?id=eq." + strconv.FormatInt(id, 10)
-	_, err := dbRequest(ctx, c, http.MethodPatch, path, map[string]any{"mute_weight_training": enabled}, nil, nil)
 	return err
 }
 

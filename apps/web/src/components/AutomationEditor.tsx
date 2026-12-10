@@ -1,0 +1,86 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { ArrowDown, Check, X } from 'lucide-react'
+import type { AutomationDefinition, AutomationType } from '../lib/api'
+import { actions, rulePreview, sports } from '../lib/automations'
+
+interface AutomationEditorProps {
+  initial: AutomationDefinition
+  configured: boolean
+  busy: boolean
+  error: string
+  onSave: (rule: AutomationDefinition) => void
+  onCancel: () => void
+}
+
+const inputClass = 'mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-600 disabled:opacity-50'
+
+export function AutomationEditor({ initial, configured, busy, error, onSave, onCancel }: AutomationEditorProps) {
+  const [rule, setRule] = useState(() => ({ ...initial }))
+  const nameInput = useRef<HTMLInputElement>(null)
+  useEffect(() => { nameInput.current?.focus() }, [])
+
+  function submit(event: FormEvent) {
+    event.preventDefault()
+    onSave({ ...rule, name: rule.name.trim(), action_value: rule.action_value.trim() })
+  }
+
+  return (
+    <section aria-labelledby='editor-heading' className='mb-8 rounded-2xl border border-orange-200 bg-white shadow-sm'>
+      <div className='flex items-center justify-between gap-4 border-b border-slate-100 px-6 py-5'>
+        <div>
+          <p className='text-xs font-semibold uppercase tracking-widest text-orange-700'>Your activity, your rules</p>
+          <h2 id='editor-heading' className='mt-1 text-xl font-semibold text-slate-900'>{rule.id ? 'Edit automation' : 'New automation'}</h2>
+        </div>
+        <button type='button' onClick={onCancel} disabled={busy} aria-label='Close automation editor' className='rounded-lg p-2 text-slate-500 hover:bg-slate-100 focus-visible:outline-orange-600 disabled:opacity-50'><X size={20} /></button>
+      </div>
+      <form onSubmit={submit} className='p-6'>
+        <fieldset disabled={busy} className='space-y-6'>
+          <div>
+            <label htmlFor='automation-name' className='text-sm font-medium text-slate-800'>Automation name</label>
+            <input ref={nameInput} id='automation-name' value={rule.name} onChange={(e) => setRule({ ...rule, name: e.target.value })} required maxLength={80} pattern='.*\S.*' placeholder='e.g. Quiet weight sessions' className={inputClass} />
+          </div>
+          <div className='grid gap-4 sm:grid-cols-2'>
+            <div className='rounded-xl bg-slate-50 p-4'>
+              <p className='mb-4 text-xs font-semibold uppercase tracking-widest text-slate-500'>01 · When</p>
+              <label htmlFor='automation-sport' className='text-sm font-medium text-slate-800'>Activity type is</label>
+              <select id='automation-sport' value={rule.sport_type} onChange={(e) => setRule({ ...rule, sport_type: e.target.value })} className={inputClass}>
+                {sports.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+              </select>
+              <p className='mt-3 text-sm text-slate-500'>Checked after each new upload to Strava.</p>
+            </div>
+            <div className='rounded-xl bg-slate-50 p-4'>
+              <p className='mb-4 text-xs font-semibold uppercase tracking-widest text-slate-500'>02 · Then</p>
+              <label htmlFor='automation-action' className='text-sm font-medium text-slate-800'>Perform this action</label>
+              <select id='automation-action' value={rule.rule_type} onChange={(e) => setRule({ ...rule, rule_type: e.target.value as AutomationType, action_value: '' })} className={inputClass}>
+                {Object.entries(actions).map(([id, action]) => <option key={id} value={id}>{action.label}</option>)}
+              </select>
+              <p className='mt-3 text-sm text-slate-500'>{actions[rule.rule_type].description}</p>
+            </div>
+          </div>
+          {rule.rule_type === 'rename_activity' && <div>
+            <label htmlFor='activity-title' className='text-sm font-medium text-slate-800'>New activity title</label>
+            <input id='activity-title' value={rule.action_value} onChange={(e) => setRule({ ...rule, action_value: e.target.value })} required maxLength={100} pattern='.*\S.*' placeholder='e.g. Morning miles' aria-describedby='title-hint' className={inputClass} />
+            <p id='title-hint' className='mt-2 text-sm text-slate-500'>Use a fixed title. Each matching activity gets this exact text.</p>
+          </div>}
+          <div className='rounded-xl border border-orange-100 bg-orange-50 p-4' aria-live='polite'>
+            <p className='flex items-center gap-2 text-xs font-semibold uppercase tracking-widest text-orange-800'><ArrowDown size={14} aria-hidden='true' /> 03 · Review</p>
+            <p className='mt-2 font-medium leading-relaxed text-slate-900'>{rulePreview(rule)}</p>
+            <p className='mt-2 text-sm text-slate-600'>Existing activities are not scanned. Other activity fields stay unchanged.</p>
+          </div>
+          <label className='flex items-start gap-3 text-sm text-slate-700'>
+            <input type='checkbox' checked={rule.enabled} onChange={(e) => setRule({ ...rule, enabled: e.target.checked })} disabled={!configured && !initial.enabled} className='mt-0.5 size-4 accent-orange-600' />
+            <span><span className='font-medium'>Enable this automation</span><span className='mt-1 block text-slate-500'>Leave unchecked to save it paused.</span></span>
+          </label>
+          {!configured && <p className='text-sm text-amber-800'>Automatic processing is still being set up. Save this rule paused for now.</p>}
+        </fieldset>
+        {error && <p role='alert' className='mt-4 text-sm text-red-700'>{error}</p>}
+        <div className='mt-6 flex flex-wrap items-center justify-end gap-3 border-t border-slate-100 pt-5'>
+          <button type='button' onClick={onCancel} disabled={busy} className='rounded-lg px-4 py-2.5 text-sm font-medium text-slate-600 hover:bg-slate-50 disabled:opacity-50'>Cancel</button>
+          <button type='submit' disabled={busy || !rule.name.trim() || (rule.rule_type === 'rename_activity' && !rule.action_value.trim()) || (!configured && rule.enabled)} className='flex items-center gap-2 rounded-lg bg-orange-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-orange-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-600 disabled:opacity-50'>
+            <Check size={16} aria-hidden='true' />{busy ? 'Saving…' : rule.id ? 'Save changes' : 'Create automation'}
+          </button>
+        </div>
+      </form>
+    </section>
+  )
+}

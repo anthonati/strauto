@@ -6,7 +6,7 @@ The message `server configuration is incomplete` means the Go API cannot read it
 
 ## 1. Prepare the external projects
 
-Create a Supabase project and apply [`001_initial.sql`](../supabase/001_initial.sql), [`002_automation_history.sql`](../supabase/002_automation_history.sql), [`003_queue_operations.sql`](../supabase/003_queue_operations.sql), and [`004_automation_chart.sql`](../supabase/004_automation_chart.sql) in order. In Supabase **Project Settings → API Keys**, create a secret key (`sb_secret_...`) for the server. The legacy service-role JWT is supported through `SUPABASE_SERVICE_ROLE_KEY`, but new deployments should use `SUPABASE_SECRET_KEY`. Never put either key in a `VITE_` variable or commit it.
+Create a Supabase project and apply [`001_initial.sql`](../supabase/001_initial.sql), [`002_automation_history.sql`](../supabase/002_automation_history.sql), [`003_queue_operations.sql`](../supabase/003_queue_operations.sql), [`004_automation_chart.sql`](../supabase/004_automation_chart.sql), and [`005_automation_builder.sql`](../supabase/005_automation_builder.sql) in order. In Supabase **Project Settings → API Keys**, create a secret key (`sb_secret_...`) for the server. The legacy service-role JWT is supported through `SUPABASE_SERVICE_ROLE_KEY`, but new deployments should use `SUPABASE_SECRET_KEY`. Never put either key in a `VITE_` variable or commit it.
 
 Create a Strava API application in the Strava API dashboard. Set **Authorization Callback Domain** to `strauto.example.com` and obtain its client ID and client secret. The app's callback URL is `https://strauto.example.com/api/oauth_callback`.
 
@@ -92,3 +92,14 @@ Run its regression tests in a disposable database, never a real project:
 psql -v ON_ERROR_STOP=1 -f supabase/tests/automation_chart.sql "$DATABASE_URL"
 ```
 
+## 7. Automation builder
+
+Apply `005_automation_builder.sql` before deploying the builder. It adds a name, activity type and action value to each automation, and adds functions to save, delete and list rules. Existing mute rules keep their IDs and history and become "Mute weight training" rules. The previous application keeps working after the migration: its mute toggle still writes through the compatibility trigger, and the worker still finds the mute rule. The migration enables no new rules.
+
+Once the builder is deployed, a page opened from the previous release gets a prompt to refresh when it tries to save. The database rejects overlapping enabled rules and more than ten rules per athlete, even if two saves arrive at once.
+
+Run every suite in a disposable database, never a real project:
+
+```sh
+psql -v ON_ERROR_STOP=1 -f supabase/tests/automation_builder.sql "$DATABASE_URL"
+```

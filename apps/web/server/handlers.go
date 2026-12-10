@@ -9,6 +9,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 	"time"
 )
@@ -132,8 +133,8 @@ func Me(w http.ResponseWriter, r *http.Request) {
 }
 
 func Automation(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet && r.Method != http.MethodPost {
-		w.Header().Set("Allow", "GET, POST")
+	if r.Method != http.MethodGet && r.Method != http.MethodPost && r.Method != http.MethodPatch && r.Method != http.MethodDelete {
+		w.Header().Set("Allow", "GET, POST, PATCH, DELETE")
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
@@ -141,7 +142,7 @@ func Automation(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if r.Method == http.MethodPost && !sameOrigin(r, c) {
+	if r.Method != http.MethodGet && !sameOrigin(r, c) {
 		http.Error(w, "invalid origin", http.StatusForbidden)
 		return
 	}
@@ -156,26 +157,70 @@ func Automation(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{
-			"automations": summaries, "automation_configured": c.automationConfigured(),
+			"automations": summaries.Automations, "recent_runs": summaries.RecentRuns,
+			"automation_configured": c.automationConfigured(), "max_automations": 10,
 		})
 		return
 	}
 	var body struct {
-		MuteWeightTraining *bool `json:"mute_weight_training"`
+		ID          int64  `json:"id"`
+		Name        string `json:"name"`
+		RuleType    string `json:"rule_type"`
+		SportType   string `json:"sport_type"`
+		ActionValue string `json:"action_value"`
+		Enabled     *bool  `json:"enabled"`
 	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, 1024)).Decode(&body); err != nil || body.MuteWeightTraining == nil {
-		http.Error(w, "invalid automation setting", http.StatusBadRequest)
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&body); err != nil {
+		http.Error(w, "invalid automation; refresh the page and try again", http.StatusBadRequest)
 		return
 	}
-	if *body.MuteWeightTraining && !c.automationConfigured() {
+	if decoder.Decode(&struct{}{}) != io.EOF {
+		http.Error(w, "invalid automation", http.StatusBadRequest)
+		return
+	}
+	if r.Method == http.MethodDelete {
+		if body.ID <= 0 {
+			http.Error(w, "invalid automation ID", http.StatusBadRequest)
+			return
+		}
+		deleted, err := deleteAutomation(r.Context(), c, a.ID, body.ID)
+		if err != nil {
+			safeError(w, err)
+		} else if !deleted {
+			http.Error(w, "automation not found", http.StatusNotFound)
+		} else {
+			w.WriteHeader(http.StatusNoContent)
+		}
+		return
+	}
+	rule := automationSubscription{ID: body.ID, Name: strings.TrimSpace(body.Name), RuleType: body.RuleType,
+		SportType: body.SportType, ActionValue: strings.TrimSpace(body.ActionValue)}
+	if body.Enabled == nil || !rule.valid() || (r.Method == http.MethodPost && body.ID != 0) || (r.Method == http.MethodPatch && body.ID <= 0) {
+		http.Error(w, "invalid automation", http.StatusBadRequest)
+		return
+	}
+	rule.Enabled = *body.Enabled
+	if rule.Enabled && !c.automationConfigured() {
 		http.Error(w, "automation is not configured", http.StatusServiceUnavailable)
 		return
 	}
-	if err := setMuteRule(r.Context(), c, a.ID, *body.MuteWeightTraining); err != nil {
-		safeError(w, err)
+	saved, status, err := saveAutomation(r.Context(), c, a.ID, rule)
+	if err != nil {
+		switch status {
+		case http.StatusBadRequest, http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity:
+			http.Error(w, "automation could not be saved", status)
+		default:
+			safeError(w, err)
+		}
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]bool{"mute_weight_training": *body.MuteWeightTraining})
+	status = http.StatusOK
+	if r.Method == http.MethodPost {
+		status = http.StatusCreated
+	}
+	writeJSON(w, status, saved)
 }
 
 func Disconnect(w http.ResponseWriter, r *http.Request) {
@@ -285,6 +330,9 @@ func ProcessEvents(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
+	ctx, cancel := context.WithTimeout(r.Context(), 50*time.Second)
+	defer cancel()
+	r = r.WithContext(ctx)
 	events, err := claimEvents(r.Context(), c)
 	if err != nil {
 		safeError(w, err)
@@ -320,13 +368,23 @@ func processEvent(r *http.Request, c config, event queuedEvent) (processErr erro
 		}
 		return err
 	}
-	if !a.MuteWeightTraining {
+	rules := []automationSubscription{}
+	for _, rule := range a.Subscriptions {
+		if rule.Enabled {
+			rules = append(rules, rule.normalized())
+		}
+	}
+	if len(rules) == 0 {
 		return nil
 	}
-	checked, outcome := false, "failed"
+	sort.Slice(rules, func(i, j int) bool { return rules[i].ID < rules[j].ID })
+	runs := make([]automationRun, len(rules))
+	for i, rule := range rules {
+		runs[i] = automationRun{SubscriptionID: rule.ID, Outcome: "failed"}
+	}
 	defer func() {
 		// Do not acknowledge the queue row until its dashboard history is saved.
-		if err := recordAutomationRun(r.Context(), c, a.ID, a.muteSubscription().ID, event.ActivityID, checked, outcome); err != nil {
+		if err := recordAutomationRuns(r.Context(), c, a.ID, event.ActivityID, runs); err != nil {
 			processErr = errors.Join(processErr, err)
 		}
 	}()
@@ -347,19 +405,8 @@ func processEvent(r *http.Request, c config, event queuedEvent) (processErr erro
 	if activity.ID != event.ActivityID || activity.Athlete.ID != event.OwnerID {
 		return errors.New("activity ownership mismatch")
 	}
-	checked = true
-	if !shouldMute(activity, event) {
-		outcome = "skipped"
-		return nil
+	for i := range runs {
+		runs[i].Checked = true
 	}
-	if err := muteActivity(r.Context(), a.AccessToken, event.ActivityID, event.OwnerID); err != nil {
-		return err
-	}
-	outcome = "applied"
-	return nil
-}
-
-func shouldMute(activity activity, event queuedEvent) bool {
-	return activity.ID == event.ActivityID && activity.Athlete.ID == event.OwnerID &&
-		activity.SportType == "WeightTraining" && !activity.HideFromHome
+	return applyAutomations(r.Context(), a.AccessToken, activity, rules, runs)
 }

@@ -12,7 +12,6 @@ const ranges: { value: StatsRange, label: string, phrase: string }[] = [
 
 const reduceMotion = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 
-const ruleNames: Record<string, string> = { mute_weight_training: 'Mute weight training' }
 
 function browserTimeZone() {
   try {
@@ -61,7 +60,7 @@ export default function AutomationChart({ automations, reloadKey }: AutomationCh
 
   const config: ChartConfig = Object.fromEntries(automations.map((automation, index) => [
     `rule_${automation.id}`,
-    { label: ruleNames[automation.rule_type] ?? 'Automation', color: `var(--chart-${(index % 5) + 1})` },
+    { label: automation.name, color: `var(--chart-${(index % 5) + 1})` },
   ]))
   const data = (stats?.buckets ?? []).map((bucket) => ({
     label: formatBucket(bucket.start, stats!.bucket),

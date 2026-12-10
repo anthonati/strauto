@@ -4,10 +4,18 @@ export interface ConnectedAthlete {
   mute_weight_training: boolean
 }
 
-export interface AutomationSummary {
+export type AutomationType = 'mute_activity' | 'rename_activity' | 'mark_commute'
+
+export interface AutomationDefinition {
   id: number
-  rule_type: 'mute_weight_training'
+  name: string
+  rule_type: AutomationType
+  sport_type: string
+  action_value: string
   enabled: boolean
+}
+
+export interface AutomationSummary extends AutomationDefinition {
   activities_checked: number
   activities_updated: number
   failed_activities: number
@@ -17,7 +25,17 @@ export interface AutomationSummary {
 
 export interface AutomationDashboard {
   automations: AutomationSummary[]
+  recent_runs: Array<{
+    automation_id: number
+    automation_name: string
+    activity_id: number
+    outcome: 'applied' | 'skipped' | 'failed'
+    last_run_at: string
+    checked: boolean
+    updated: boolean
+  }>
   automation_configured: boolean
+  max_automations: number
 }
 
 export function getAutomations() {
@@ -53,9 +71,13 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
   })
   if (response.status === 401) throw new Error('not connected')
   if (!response.ok) {
+    if (response.status === 409) throw new Error('An enabled automation already performs this action for the same activity type. Pause it or choose a different activity type.')
+    if (response.status === 422) throw new Error('You can save up to 10 automations. Delete one before adding another.')
+    if (response.status === 404) throw new Error('This automation no longer exists. Refresh to see the latest list.')
+    if (response.status === 400) throw new Error('Check the automation fields, or refresh the page if you have an older version open.')
     const detail = response.status === 503 ? await response.text() : ''
     if (detail.trim() === 'automation is not configured') {
-      throw new Error('Mute weight training is not ready yet. Its Strava webhook and activity worker still need setup.')
+      throw new Error('Automatic processing is still being set up. You can save your automation paused.')
     }
     throw new Error(response.status === 503 ? 'Strauto is not configured yet.' : 'The request failed. Please try again.')
   }
@@ -67,11 +89,19 @@ export function getMe() {
   return request<ConnectedAthlete>('me')
 }
 
-export function setMuteWeightTraining(enabled: boolean) {
-  return request<{ mute_weight_training: boolean }>('automation', {
-    method: 'POST',
+export function saveAutomation(automation: AutomationDefinition) {
+  return request<AutomationDefinition>('automation', {
+    method: automation.id ? 'PATCH' : 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ mute_weight_training: enabled }),
+    body: JSON.stringify(automation),
+  })
+}
+
+export function deleteAutomation(id: number) {
+  return request<void>('automation', {
+    method: 'DELETE',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id }),
   })
 }
 
