@@ -42,6 +42,27 @@ export function getAutomations() {
   return request<AutomationDashboard>('automation')
 }
 
+export type StatsRange = '7d' | '30d' | '90d' | '12m'
+
+export interface StatsBucket {
+  start: string
+  total: number
+  by_rule: Record<string, number>
+}
+
+export interface AutomationStats {
+  range: StatsRange
+  bucket: 'day' | 'week' | 'month'
+  time_zone: string
+  total: number
+  buckets: StatsBucket[]
+}
+
+export function getAutomationStats(range: StatsRange, timeZone: string) {
+  const query = new URLSearchParams({ range, tz: timeZone })
+  return request<AutomationStats>(`automation_stats?${query}`)
+}
+
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await fetch(`/api/${path}`, {
     credentials: 'same-origin',

@@ -1,7 +1,9 @@
--- Run only in a fresh, disposable PostgreSQL cluster with role creation rights.
-\ir queue_operations.sql
-\ir ../004_automation_builder.sql
-\ir ../004_automation_builder.sql
+-- Run only in a fresh, disposable PostgreSQL database with role creation rights:
+-- psql -v ON_ERROR_STOP=1 -f supabase/tests/automation_builder.sql DATABASE_URL
+-- Includes every earlier suite, then applies 005 twice.
+\ir automation_chart.sql
+\ir ../005_automation_builder.sql
+\ir ../005_automation_builder.sql
 
 begin;
 do $$
@@ -124,3 +126,5 @@ set local role service_role;
 select jsonb_array_length(public.automation_overview(4)->'automations') as rule_count;
 reset role;
 rollback;
+
+\echo 'automation builder tests passed'

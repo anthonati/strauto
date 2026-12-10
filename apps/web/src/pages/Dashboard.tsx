@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Activity, ArrowUpRight, Plus, RefreshCw, Sparkles } from 'lucide-react'
 import { AutomationCard } from '../components/AutomationCard'
 import { AutomationEditor } from '../components/AutomationEditor'
 import { deleteAutomation, disconnect, getAutomations, saveAutomation, type AutomationDashboard, type AutomationDefinition, type AutomationSummary, type ConnectedAthlete } from '../lib/api'
 import { templates } from '../lib/automations'
+
+const AutomationChart = lazy(() => import('../components/AutomationChart'))
 
 interface DashboardProps {
   athlete: ConnectedAthlete
@@ -22,6 +24,7 @@ export function Dashboard({ athlete, onDisconnect }: DashboardProps) {
   const [refreshing, setRefreshing] = useState(true)
   const [loadError, setLoadError] = useState('')
   const [editor, setEditor] = useState<{ key: number; rule: AutomationDefinition } | null>(null)
+  const [reloadKey, setReloadKey] = useState(0)
   const nextEditorKey = useRef(0)
   const addButton = useRef<HTMLButtonElement>(null)
 
@@ -49,6 +52,7 @@ export function Dashboard({ athlete, onDisconnect }: DashboardProps) {
   async function refresh() {
     setRefreshing(true)
     setLoadError('')
+    setReloadKey((key) => key + 1)
     try { setDashboard(await getAutomations()) }
     catch (err) { setLoadError((err as Error).message) }
     finally { setRefreshing(false) }
@@ -126,6 +130,13 @@ export function Dashboard({ athlete, onDisconnect }: DashboardProps) {
             {[['Active rules', activeCount], ['Rule checks', totals.checked], ['Confirmed updates', totals.updated], ['Failed activity runs', totals.failed]].map(([label, value]) => <div key={label} className='rounded-xl border border-slate-200 bg-white p-4'><dt className='text-xs font-medium text-slate-500'>{label}</dt><dd className={`mt-2 text-3xl font-semibold tabular-nums ${label === 'Failed activity runs' && totals.failed > 0 ? 'text-red-700' : 'text-slate-900'}`}>{value.toLocaleString()}</dd></div>)}
           </dl>
         </section>}
+        {dashboard && dashboard.automations.length > 0 && (
+          <div className='mb-8'>
+            <Suspense fallback={<div className='h-80 animate-pulse rounded-xl border border-orange-100 bg-white' />}>
+              <AutomationChart automations={dashboard.automations} reloadKey={reloadKey} />
+            </Suspense>
+          </div>
+        )}
         {editor && <AutomationEditor key={editor.key} initial={editor.rule} configured={dashboard?.automation_configured ?? false} busy={busy} error={error} onSave={save} onCancel={closeEditor} />}
         <div role='status' className='mb-4 text-sm text-emerald-800'>{message}</div>
         {!editor && error && <p role='alert' className='mb-4 text-sm text-red-700'>{error}</p>}

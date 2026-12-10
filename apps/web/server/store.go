@@ -243,3 +243,18 @@ func revokeToken(ctx context.Context, c config, refreshToken string) error {
 	}
 	return nil
 }
+
+type seriesRow struct {
+	BucketStart    string `json:"bucket_start"`
+	SubscriptionID int64  `json:"subscription_id"`
+	UpdatedCount   int64  `json:"updated_count"`
+}
+
+func automationUpdatesSeries(ctx context.Context, c config, ownerID int64, from, to time.Time, bucket, tz string) ([]seriesRow, error) {
+	var rows []seriesRow
+	_, err := dbRequest(ctx, c, http.MethodPost, "rpc/automation_updates_series", map[string]any{
+		"p_owner_id": ownerID, "p_from": from.UTC().Format(time.RFC3339),
+		"p_to": to.UTC().Format(time.RFC3339), "p_bucket": bucket, "p_tz": tz,
+	}, nil, &rows)
+	return rows, err
+}

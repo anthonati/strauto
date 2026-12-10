@@ -1,4 +1,4 @@
--- Apply after 003_queue_operations.sql, before deploying the rule builder.
+-- Apply after 004_automation_chart.sql, before deploying the rule builder. Safe to rerun.
 begin;
 
 alter table public.automation_subscriptions
