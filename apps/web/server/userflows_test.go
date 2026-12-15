@@ -196,20 +196,20 @@ func TestAutomationBuilderSavesForTheSignedInAthlete(t *testing.T) {
 		wantArgs           map[string]any
 	}{
 		{"create", "POST", `{"id":0,"name":" Name runs ","rule_type":"rename_activity","sport_type":"Run","action_value":" Easy run ","enabled":true}`, 200, saved, 201,
-			"rpc/save_automation", map[string]any{"p_owner_id": 42.0, "p_id": 0.0, "p_name": "Name runs", "p_action_value": "Easy run", "p_enabled": true}},
+			"rpc/save_automation_v2", map[string]any{"p_owner_id": 42.0, "p_id": 0.0, "p_name": "Name runs", "p_action_value": "Easy run", "p_action_label": "", "p_enabled": true}},
 		{"edit", "PATCH", `{"id":7,"name":"Name runs","rule_type":"rename_activity","sport_type":"TrailRun","action_value":"Easy run","enabled":true}`, 200, saved, 200,
-			"rpc/save_automation", map[string]any{"p_id": 7.0, "p_sport_type": "TrailRun"}},
+			"rpc/save_automation_v2", map[string]any{"p_id": 7.0, "p_sport_type": "TrailRun"}},
 		{"pause", "PATCH", `{"id":7,"name":"Name runs","rule_type":"rename_activity","sport_type":"Run","action_value":"Easy run","enabled":false}`, 200, saved, 200,
-			"rpc/save_automation", map[string]any{"p_id": 7.0, "p_enabled": false}},
+			"rpc/save_automation_v2", map[string]any{"p_id": 7.0, "p_enabled": false}},
 		{"resume", "PATCH", `{"id":7,"name":"Name runs","rule_type":"rename_activity","sport_type":"Run","action_value":"Easy run","enabled":true}`, 200, saved, 200,
-			"rpc/save_automation", map[string]any{"p_id": 7.0, "p_enabled": true}},
+			"rpc/save_automation_v2", map[string]any{"p_id": 7.0, "p_enabled": true}},
 		{"delete", "DELETE", `{"id":7}`, 200, `true`, 204, "rpc/delete_automation", map[string]any{"p_owner_id": 42.0, "p_id": 7.0}},
 		// The page maps these to its "already performs this action", "limit of 10" and "no longer exists" messages.
-		{"overlaps an enabled rule", "POST", `{"id":0,"name":"Mute all","rule_type":"mute_activity","sport_type":"*","action_value":"","enabled":true}`, 409, `{}`, 409, "rpc/save_automation", nil},
-		{"over the limit", "POST", `{"id":0,"name":"Mute all","rule_type":"mute_activity","sport_type":"*","action_value":"","enabled":false}`, 422, `{}`, 422, "rpc/save_automation", nil},
-		{"edit a deleted rule", "PATCH", `{"id":7,"name":"Mute all","rule_type":"mute_activity","sport_type":"*","action_value":"","enabled":false}`, 404, `{}`, 404, "rpc/save_automation", nil},
+		{"overlaps an enabled rule", "POST", `{"id":0,"name":"Mute all","rule_type":"mute_activity","sport_type":"*","action_value":"","enabled":true}`, 409, `{}`, 409, "rpc/save_automation_v2", nil},
+		{"over the limit", "POST", `{"id":0,"name":"Mute all","rule_type":"mute_activity","sport_type":"*","action_value":"","enabled":false}`, 422, `{}`, 422, "rpc/save_automation_v2", nil},
+		{"edit a deleted rule", "PATCH", `{"id":7,"name":"Mute all","rule_type":"mute_activity","sport_type":"*","action_value":"","enabled":false}`, 404, `{}`, 404, "rpc/save_automation_v2", nil},
 		{"delete a missing rule", "DELETE", `{"id":7}`, 200, `false`, 404, "rpc/delete_automation", nil},
-		{"database unavailable", "POST", `{"id":0,"name":"Mute all","rule_type":"mute_activity","sport_type":"*","action_value":"","enabled":false}`, 503, `{}`, http.StatusBadGateway, "rpc/save_automation", nil},
+		{"database unavailable", "POST", `{"id":0,"name":"Mute all","rule_type":"mute_activity","sport_type":"*","action_value":"","enabled":false}`, 503, `{}`, http.StatusBadGateway, "rpc/save_automation_v2", nil},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			testConfig(t)

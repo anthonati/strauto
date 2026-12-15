@@ -53,6 +53,43 @@ test('a rule can be created, edited, paused and deleted, and survives a reload',
   await expect(page.getByRole('heading', { name: 'Name my runs' })).toHaveCount(0)
 })
 
+test('gear rules offer the gear permission before listing gear', async ({ page }) => {
+  await fakeApi(page)
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Add automation' }).click()
+  await page.getByLabel('Perform this action').selectOption('set_gear')
+  await expect(page.getByRole('link', { name: 'Connect your gear' })).toHaveAttribute('href', '/api/auth_start?access=gear')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+})
+
+test('a gear rule is created after access is granted, and survives a reload', async ({ page }) => {
+  await fakeApi(page, { gearAccess: true })
+  // Strava sends the athlete back here after the permission step.
+  await page.goto('/?gear=connected')
+  await expect(page.getByText('Gear connected. Choose the gear for your automation.')).toBeVisible()
+  await expect(page).toHaveURL(/\/$/)
+  await page.getByLabel('Automation name').fill('Road bike')
+  await page.getByLabel('Use this gear').selectOption('b1')
+  await expect(page.getByText('When a new ride activity is uploaded, set its gear to “Road bike”.')).toBeVisible()
+  await page.getByRole('button', { name: 'Create automation' }).click()
+  await page.reload()
+  const card = page.locator('article', { has: page.getByRole('heading', { name: 'Road bike' }) })
+  await expect(card.getByText('Use Road bike')).toBeVisible()
+})
+
+test('a sport type rule can be created', async ({ page }) => {
+  await fakeApi(page)
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Add automation' }).click()
+  await page.getByLabel('Automation name').fill('Indoor rides')
+  await page.getByLabel('Activity type is').selectOption('Ride')
+  await page.getByLabel('Perform this action').selectOption('set_sport_type')
+  await page.getByLabel('Change the sport type to').selectOption('VirtualRide')
+  await page.getByRole('button', { name: 'Create automation' }).click()
+  const card = page.locator('article', { has: page.getByRole('heading', { name: 'Indoor rides' }) })
+  await expect(card.getByText('Change to virtual ride')).toBeVisible()
+})
+
 test('disconnecting returns to the login page', async ({ page }) => {
   const state = await fakeApi(page)
   await page.goto('/')

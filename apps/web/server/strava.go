@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -62,10 +64,16 @@ func stravaActivity(ctx context.Context, accessToken string, id int64) (activity
 }
 
 func stravaAPI(ctx context.Context, method, accessToken string, id int64, body []byte, result any) error {
-	url := "https://www.strava.com/api/v3/activities/" + strconv.FormatInt(id, 10)
-	req, err := http.NewRequestWithContext(ctx, method, url, bytes.NewReader(body))
+	_, err := stravaRequest(ctx, method, accessToken, "activities/"+strconv.FormatInt(id, 10), body, result)
+	return err
+}
+
+// stravaRequest returns the HTTP status with any error, so callers can tell a
+// revoked permission (401/403) from an outage.
+func stravaRequest(ctx context.Context, method, accessToken, path string, body []byte, result any) (int, error) {
+	req, err := http.NewRequestWithContext(ctx, method, "https://www.strava.com/api/v3/"+path, bytes.NewReader(body))
 	if err != nil {
-		return err
+		return 0, err
 	}
 	req.Header.Set("Authorization", "Bearer "+accessToken)
 	if body != nil {
@@ -73,16 +81,69 @@ func stravaAPI(ctx context.Context, method, accessToken string, id int64, body [
 	}
 	resp, err := httpClient.Do(req)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("Strava activity request returned %d", resp.StatusCode)
+		return resp.StatusCode, fmt.Errorf("Strava request returned %d", resp.StatusCode)
 	}
 	if result != nil {
-		return json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(result)
+		return resp.StatusCode, json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(result)
 	}
-	return nil
+	return resp.StatusCode, nil
+}
+
+type gearItem struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Kind    string `json:"kind"` // bike or shoe
+	Primary bool   `json:"primary"`
+	Retired bool   `json:"retired"`
+}
+
+// errGearAccess means the athlete has not granted profile:read_all, which
+// Strava requires before it lists their bikes and shoes.
+var errGearAccess = errors.New("gear access not granted")
+
+func stravaGear(ctx context.Context, accessToken string) ([]gearItem, error) {
+	var profile struct {
+		Bikes []gearItem `json:"bikes"`
+		Shoes []gearItem `json:"shoes"`
+	}
+	status, err := stravaRequest(ctx, http.MethodGet, accessToken, "athlete", nil, &profile)
+	if status == http.StatusUnauthorized || status == http.StatusForbidden {
+		return nil, errGearAccess
+	}
+	if err != nil {
+		return nil, err
+	}
+	gear := []gearItem{}
+	for kind, items := range map[string][]gearItem{"bike": profile.Bikes, "shoe": profile.Shoes} {
+		for _, item := range items {
+			item.Kind, item.Name = kind, strings.TrimSpace(item.Name)
+			if item.ID != "" && gearIDPattern.MatchString(item.ID) {
+				if item.Name == "" {
+					item.Name = "Unnamed " + kind
+				}
+				gear = append(gear, item)
+			}
+		}
+	}
+	// Bikes first, then shoes; active and primary gear before retired gear.
+	sort.SliceStable(gear, func(i, j int) bool {
+		a, b := gear[i], gear[j]
+		if a.Kind != b.Kind {
+			return a.Kind == "bike"
+		}
+		if a.Retired != b.Retired {
+			return !a.Retired
+		}
+		if a.Primary != b.Primary {
+			return a.Primary
+		}
+		return strings.ToLower(a.Name) < strings.ToLower(b.Name)
+	})
+	return gear, nil
 }
 
 type activity struct {
@@ -91,6 +152,8 @@ type activity struct {
 	SportType    string `json:"sport_type"`
 	HideFromHome bool   `json:"hide_from_home"`
 	Commute      bool   `json:"commute"`
+	Trainer      bool   `json:"trainer"`
+	GearID       string `json:"gear_id"`
 	Athlete      struct {
 		ID int64 `json:"id"`
 	} `json:"athlete"`

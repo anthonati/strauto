@@ -7,12 +7,15 @@ Build up to ten rules, each with a condition and an action. The condition is an 
 - **Mute in feeds:** sets Strava's `hide_from_home`. A muted activity no longer shows up in home and club feeds, but it is not private: it still appears on your profile, depending on your Strava visibility setting.
 - **Rename:** replaces the title with text you choose.
 - **Mark as commute:** sets Strava's commute flag.
+- **Change sport type:** switches the activity to another sport type, such as rides recorded indoors to virtual rides.
+- **Mark as trainer:** sets Strava's trainer flag.
+- **Set gear:** assigns one of your bikes or shoes. Listing your gear needs one extra Strava permission, which Strauto asks for only when you create a gear rule.
 
 Rules can be paused, edited and deleted. Two enabled rules can't change the same field for overlapping activity types. Rules only apply to activities you upload after turning them on. Strauto does not edit older activities.
 
 ## How it works
 
-1. **Connect:** Strava OAuth asks for `activity:read` and `activity:write` only. Strava tokens stay on the server, and the browser gets a signed session cookie.
+1. **Connect:** Strava OAuth asks for `activity:read` and `activity:write` only. Gear rules add `profile:read_all`, asked for when you first create one, because Strava lists bikes and shoes only with that scope. Strava tokens stay on the server, and the browser gets a signed session cookie.
 2. **Queue:** Strava sends a webhook for each new activity. Strauto saves it to a queue in Postgres and responds right away.
 3. **Process:** Every minute, a scheduled job calls `/api/process_events`. The worker takes up to three queued events. It refreshes tokens when needed and checks that the activity belongs to the athlete and matches each enabled rule. It combines the changes into one Strava update and checks that Strava confirmed each one. A failed event is tried up to five times.
 4. **Record:** Each run is saved, so the dashboard can show how many activities were checked and updated, a chart of updates over time, the latest result, and any failures. Retries and duplicate webhooks don't count twice.
@@ -64,7 +67,7 @@ From `apps/web`, run `go test ./...`, `go vet ./...`, `pnpm lint`, `pnpm test` a
 The database tests in `supabase/tests/` create roles and test data, so only run them against a fresh, disposable Postgres cluster. Never run them against a real project:
 
 ```sh
-psql -v ON_ERROR_STOP=1 -f supabase/tests/service_health.sql "$DATABASE_URL"   # runs every suite
+psql -v ON_ERROR_STOP=1 -f supabase/tests/more_actions.sql "$DATABASE_URL"   # runs every suite
 ```
 
 `python3 -m unittest discover -s infra/monitoring` tests the queue health alert script against a fake endpoint and a fake Telegram API.

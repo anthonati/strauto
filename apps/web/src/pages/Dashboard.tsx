@@ -13,7 +13,7 @@ interface DashboardProps {
 }
 
 function definition(rule: AutomationDefinition): AutomationDefinition {
-  return { id: rule.id, name: rule.name, rule_type: rule.rule_type, sport_type: rule.sport_type, action_value: rule.action_value, enabled: rule.enabled }
+  return { id: rule.id, name: rule.name, rule_type: rule.rule_type, sport_type: rule.sport_type, action_value: rule.action_value, action_label: rule.action_label ?? '', enabled: rule.enabled }
 }
 
 export function Dashboard({ athlete, onDisconnect }: DashboardProps) {
@@ -27,6 +27,8 @@ export function Dashboard({ athlete, onDisconnect }: DashboardProps) {
   const [reloadKey, setReloadKey] = useState(0)
   const nextEditorKey = useRef(0)
   const addButton = useRef<HTMLButtonElement>(null)
+  // Set when Strava sends the athlete back after the gear permission step.
+  const [gearReturn] = useState(() => new URLSearchParams(window.location.search).get('gear'))
 
   useEffect(() => {
     let active = true
@@ -36,6 +38,25 @@ export function Dashboard({ athlete, onDisconnect }: DashboardProps) {
       .finally(() => { if (active) setRefreshing(false) })
     return () => { active = false }
   }, [])
+
+  useEffect(() => {
+    if (!gearReturn) return
+    window.history.replaceState(null, '', window.location.pathname)
+  }, [gearReturn])
+
+  // After the gear permission step, reopen a gear rule so the athlete can finish it.
+  const gearHandled = useRef(false)
+  useEffect(() => {
+    if (!dashboard || !gearReturn || gearHandled.current) return
+    gearHandled.current = true
+    if (gearReturn === 'connected' && dashboard.automations.length < dashboard.max_automations) {
+      edit({ id: 0, name: '', rule_type: 'set_gear', sport_type: 'Ride', action_value: '', action_label: '', enabled: true })
+      setMessage('Gear connected. Choose the gear for your automation.')
+    } else if (gearReturn === 'declined') {
+      setMessage('Gear access was not granted, so Strauto can’t list your bikes and shoes. Your other automations are unchanged.')
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once, when the dashboard first loads
+  }, [dashboard, gearReturn])
 
   useEffect(() => {
     if (busy || editor) return

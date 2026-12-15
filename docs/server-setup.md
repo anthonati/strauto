@@ -6,7 +6,7 @@ The message `server configuration is incomplete` means the Go API cannot read it
 
 ## 1. Prepare the external projects
 
-Create a Supabase project and apply [`001_initial.sql`](../supabase/001_initial.sql), [`002_automation_history.sql`](../supabase/002_automation_history.sql), [`003_queue_operations.sql`](../supabase/003_queue_operations.sql), [`004_automation_chart.sql`](../supabase/004_automation_chart.sql), [`005_automation_builder.sql`](../supabase/005_automation_builder.sql), [`006_run_details.sql`](../supabase/006_run_details.sql), and [`007_service_health.sql`](../supabase/007_service_health.sql) in order. In Supabase **Project Settings → API Keys**, create a secret key (`sb_secret_...`) for the server. The legacy service-role JWT is supported through `SUPABASE_SERVICE_ROLE_KEY`, but new deployments should use `SUPABASE_SECRET_KEY`. Never put either key in a `VITE_` variable or commit it.
+Create a Supabase project and apply [`001_initial.sql`](../supabase/001_initial.sql), [`002_automation_history.sql`](../supabase/002_automation_history.sql), [`003_queue_operations.sql`](../supabase/003_queue_operations.sql), [`004_automation_chart.sql`](../supabase/004_automation_chart.sql), [`005_automation_builder.sql`](../supabase/005_automation_builder.sql), [`006_run_details.sql`](../supabase/006_run_details.sql), [`007_service_health.sql`](../supabase/007_service_health.sql), and [`008_more_actions.sql`](../supabase/008_more_actions.sql) in order. In Supabase **Project Settings → API Keys**, create a secret key (`sb_secret_...`) for the server. The legacy service-role JWT is supported through `SUPABASE_SERVICE_ROLE_KEY`, but new deployments should use `SUPABASE_SECRET_KEY`. Never put either key in a `VITE_` variable or commit it.
 
 Create a Strava API application in the Strava API dashboard. Set **Authorization Callback Domain** to `strauto.example.com` and obtain its client ID and client secret. The app's callback URL is `https://strauto.example.com/api/oauth_callback`.
 
@@ -146,4 +146,26 @@ Run the database suite in a disposable database, never a real project:
 
 ```sh
 psql -v ON_ERROR_STOP=1 -f supabase/tests/service_health.sql "$DATABASE_URL"
+```
+
+## 10. Sport type, trainer and gear actions
+
+Apply `008_more_actions.sql` before deploying the release with these actions. The release saves rules through `save_automation_v2`, which does not exist until the migration is applied. The migration only adds a column, a function and wider checks, so the previous release keeps working after it is applied.
+
+Three actions join mute, rename and mark as commute:
+
+- **Change sport type** sets `sport_type` to one of the listed sports. It must differ from the sport the rule checks for. Strava keeps the recorded distance, time and segments.
+- **Mark as trainer** sets `trainer` to true.
+- **Set gear** sets `gear_id` to one of the athlete's bikes or shoes.
+
+As before, all rules are checked against the activity as uploaded, their changes are sent in one update, and each changed field must come back from Strava before a run counts as updated.
+
+Listing gear needs Strava's `profile:read_all` scope, which Strauto does not ask for when someone connects. The rule editor asks for it only when someone chooses **Set gear**: its **Connect your gear** link starts `/api/auth_start?access=gear`, which requests the usual scopes plus `profile:read_all`. Afterwards the athlete returns to `/?gear=connected` or, if they unticked the permission, `/?gear=declined`. No Strava app settings change.
+
+`GET /api/gear` lists the signed-in athlete's bikes and shoes. It returns `{"access": false}` without calling Strava until the scope has been granted, and also when Strava rejects the request because the athlete removed the permission. When a gear rule is saved, the server checks the gear against that list and stores its name to show on the rule. Pausing, resuming or renaming a gear rule whose gear is unchanged needs no Strava call, so it still works after the permission is removed. Applying gear to activities needs only `activity:write`.
+
+Run every suite in a disposable database, never a real project:
+
+```sh
+psql -v ON_ERROR_STOP=1 -f supabase/tests/more_actions.sql "$DATABASE_URL"
 ```

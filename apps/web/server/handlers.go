@@ -27,11 +27,18 @@ func AuthStart(w http.ResponseWriter, r *http.Request) {
 		safeError(w, err)
 		return
 	}
+	scope := "activity:read,activity:write"
+	// Gear access is asked for only when someone wants a gear rule. The state
+	// remembers the request so the callback can say whether it was granted.
+	if r.URL.Query().Get("access") == "gear" {
+		scope += "," + gearScope
+		state = gearStatePrefix + state
+	}
 	setCookie(w, c, stateCookie, state, "/api/oauth_callback", 600)
 	params := url.Values{
 		"client_id": {c.clientID}, "redirect_uri": {c.appURL + "/api/oauth_callback"},
 		"response_type": {"code"}, "approval_prompt": {"auto"},
-		"scope": {"activity:read,activity:write"}, "state": {state},
+		"scope": {scope}, "state": {state},
 	}
 	http.Redirect(w, r, "https://www.strava.com/oauth/authorize?"+params.Encode(), http.StatusFound)
 }
@@ -80,6 +87,14 @@ func OauthCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	setCookie(w, c, sessionCookie, newSession(c, token.Athlete.ID), "/", 30*24*3600)
+	if strings.HasPrefix(gotState, gearStatePrefix) {
+		result := "declined"
+		if hasScopes(scopes, gearScope) {
+			result = "connected"
+		}
+		http.Redirect(w, r, c.appURL+"/?gear="+result, http.StatusFound)
+		return
+	}
 	http.Redirect(w, r, c.appURL+"/", http.StatusFound)
 }
 
@@ -168,6 +183,8 @@ func Automation(w http.ResponseWriter, r *http.Request) {
 		RuleType    string `json:"rule_type"`
 		SportType   string `json:"sport_type"`
 		ActionValue string `json:"action_value"`
+		// Sent back by the dashboard; ignored, because the server sets it.
+		ActionLabel string `json:"action_label"`
 		Enabled     *bool  `json:"enabled"`
 	}
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
@@ -205,6 +222,18 @@ func Automation(w http.ResponseWriter, r *http.Request) {
 	if rule.Enabled && !c.automationConfigured() {
 		http.Error(w, "automation is not configured", http.StatusServiceUnavailable)
 		return
+	}
+	if rule.RuleType == "set_gear" {
+		label, status, err := gearLabel(r.Context(), c, &a, rule)
+		if err != nil {
+			if status == 0 {
+				safeError(w, err)
+			} else {
+				http.Error(w, err.Error(), status)
+			}
+			return
+		}
+		rule.ActionLabel = label
 	}
 	saved, status, err := saveAutomation(r.Context(), c, a.ID, rule)
 	if err != nil {
@@ -369,6 +398,22 @@ func ProcessEvents(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]int{"processed": processed, "retrying": retrying, "failed": failed})
 }
 
+// freshAccessToken refreshes the athlete's Strava token when it is about to expire.
+func freshAccessToken(ctx context.Context, c config, a *athlete) error {
+	if a.ExpiresAt > time.Now().Add(5*time.Minute).Unix() {
+		return nil
+	}
+	token, err := tokenRequest(ctx, c, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {a.RefreshToken}})
+	if err != nil {
+		return err
+	}
+	if err := updateTokens(ctx, c, a.ID, token); err != nil {
+		return err
+	}
+	a.AccessToken, a.RefreshToken, a.ExpiresAt = token.AccessToken, token.RefreshToken, token.ExpiresAt
+	return nil
+}
+
 func processEvent(r *http.Request, c config, event queuedEvent) (processErr error) {
 	a, err := getAthlete(r.Context(), c, event.OwnerID)
 	if err != nil {
@@ -398,15 +443,8 @@ func processEvent(r *http.Request, c config, event queuedEvent) (processErr erro
 			processErr = errors.Join(processErr, err)
 		}
 	}()
-	if a.ExpiresAt <= time.Now().Add(5*time.Minute).Unix() {
-		token, err := tokenRequest(r.Context(), c, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {a.RefreshToken}})
-		if err != nil {
-			return err
-		}
-		if err := updateTokens(r.Context(), c, a.ID, token); err != nil {
-			return err
-		}
-		a.AccessToken = token.AccessToken
+	if err := freshAccessToken(r.Context(), c, &a); err != nil {
+		return err
 	}
 	activity, err := stravaActivity(r.Context(), a.AccessToken, event.ActivityID)
 	if err != nil {
