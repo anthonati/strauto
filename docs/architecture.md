@@ -17,6 +17,8 @@ Deploy `apps/web` as the Vercel project root. `APP_URL` is the canonical origin,
 
 `/api/health` validates required configuration and reports whether automation settings are present. It does not prove external connectivity or event delivery. Verify the OAuth connection, webhook registration, scheduled worker, and a real activity separately using the [server setup guide](server-setup.md).
 
+`/api/queue_health` is for an external monitor. It requires its own server-only secret, separate from the worker's, and reports queue failures, overdue work, and whether the worker's schedule exists and ran recently. It returns aggregate counts only.
+
 ## Event processing and history
 
 The callback URL has the form `/hooks/strava/<secret>`. A Vercel rewrite passes its secret path segment to the Go webhook handler. Verification GETs validate Strava's verification token and return its challenge. Event POSTs require the callback secret and matching subscription ID; only eligible activity-create events are queued.

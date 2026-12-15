@@ -1,0 +1,47 @@
+name: Queue health
+
+# Checks a deployment's /api/queue_health every 15 minutes and alerts on new
+# problems, daily while they last, and on recovery. Disabled unless the
+# repository variable QUEUE_HEALTH_ENABLED is "true", so forks stay quiet.
+# Setup: docs/server-setup.md, "Alert on queue problems".
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: queue-health
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check queue health
+    if: vars.QUEUE_HEALTH_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: infra/monitoring
+      # The newest saved state tells the script what was already reported.
+      - uses: actions/cache/restore@v4
+        with:
+          path: .queue-health
+          key: queue-health-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: queue-health-
+      - name: Check and alert
+        env:
+          QUEUE_HEALTH_URL: ${{ secrets.QUEUE_HEALTH_URL }}
+          MONITOR_SECRET: ${{ secrets.MONITOR_SECRET }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          QUEUE_HEALTH_STATE: .queue-health/state.json
+        run: python3 -I infra/monitoring/queue_health_alert.py
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: .queue-health
+          key: queue-health-${{ github.run_id }}-${{ github.run_attempt }}

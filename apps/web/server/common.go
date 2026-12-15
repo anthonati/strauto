@@ -32,6 +32,7 @@ type config struct {
 	webhookSecret  string
 	subscriptionID int64
 	workerSecret   string
+	monitorSecret  string
 }
 
 func (c config) automationConfigured() bool {
@@ -54,6 +55,7 @@ func readConfig() (config, error) {
 		webhookToken:  os.Getenv("STRAVA_WEBHOOK_VERIFY_TOKEN"),
 		webhookSecret: os.Getenv("STRAVA_WEBHOOK_SECRET"),
 		workerSecret:  os.Getenv("WORKER_SECRET"),
+		monitorSecret: os.Getenv("MONITOR_SECRET"),
 	}
 	var missing []string
 	for name, value := range map[string]string{

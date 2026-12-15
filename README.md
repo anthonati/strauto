@@ -38,7 +38,8 @@ You need a Supabase project, a Strava API app and a Vercel project whose root di
 1. Apply the `supabase/*.sql` migrations in numeric order.
 2. Set the variables listed in [`apps/web/.env.example`](apps/web/.env.example). Use a fresh random value for each secret.
 3. Register one Strava webhook that points to `https://<your-domain>/hooks/strava/<STRAVA_WEBHOOK_SECRET>`.
-4. Schedule a job to `POST /api/process_events` every minute with `Authorization: Bearer <WORKER_SECRET>`.
+4. Schedule a job named `strauto-process-events` to `POST /api/process_events` every minute with `Authorization: Bearer <WORKER_SECRET>`.
+5. Optionally, set `MONITOR_SECRET` and enable the scheduled queue health check (`.github/workflows/queue-health.yml`) to be alerted when the queue or worker schedule fails.
 
 [Server setup](docs/server-setup.md) gives the exact order, troubleshooting and queue monitoring steps. `/api/health` returns `200` once the configuration is valid. It does not check that Strava or Supabase are reachable.
 
@@ -63,7 +64,9 @@ From `apps/web`, run `go test ./...`, `go vet ./...`, `pnpm lint`, `pnpm test` a
 The database tests in `supabase/tests/` create roles and test data, so only run them against a fresh, disposable Postgres cluster. Never run them against a real project:
 
 ```sh
-psql -v ON_ERROR_STOP=1 -f supabase/tests/run_details.sql "$DATABASE_URL"   # runs every suite
+psql -v ON_ERROR_STOP=1 -f supabase/tests/service_health.sql "$DATABASE_URL"   # runs every suite
 ```
+
+`python3 -m unittest discover -s infra/monitoring` tests the queue health alert script against a fake endpoint and a fake Telegram API.
 
 GitHub Actions runs all of these on every pull request and on pushes to `master` (`.github/workflows/ci.yml`). The database suites run there in a throwaway Postgres service container.

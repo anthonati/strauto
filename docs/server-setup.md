@@ -6,7 +6,7 @@ The message `server configuration is incomplete` means the Go API cannot read it
 
 ## 1. Prepare the external projects
 
-Create a Supabase project and apply [`001_initial.sql`](../supabase/001_initial.sql), [`002_automation_history.sql`](../supabase/002_automation_history.sql), [`003_queue_operations.sql`](../supabase/003_queue_operations.sql), [`004_automation_chart.sql`](../supabase/004_automation_chart.sql), [`005_automation_builder.sql`](../supabase/005_automation_builder.sql), and [`006_run_details.sql`](../supabase/006_run_details.sql) in order. In Supabase **Project Settings → API Keys**, create a secret key (`sb_secret_...`) for the server. The legacy service-role JWT is supported through `SUPABASE_SERVICE_ROLE_KEY`, but new deployments should use `SUPABASE_SECRET_KEY`. Never put either key in a `VITE_` variable or commit it.
+Create a Supabase project and apply [`001_initial.sql`](../supabase/001_initial.sql), [`002_automation_history.sql`](../supabase/002_automation_history.sql), [`003_queue_operations.sql`](../supabase/003_queue_operations.sql), [`004_automation_chart.sql`](../supabase/004_automation_chart.sql), [`005_automation_builder.sql`](../supabase/005_automation_builder.sql), [`006_run_details.sql`](../supabase/006_run_details.sql), and [`007_service_health.sql`](../supabase/007_service_health.sql) in order. In Supabase **Project Settings → API Keys**, create a secret key (`sb_secret_...`) for the server. The legacy service-role JWT is supported through `SUPABASE_SERVICE_ROLE_KEY`, but new deployments should use `SUPABASE_SECRET_KEY`. Never put either key in a `VITE_` variable or commit it.
 
 Create a Strava API application in the Strava API dashboard. Set **Authorization Callback Domain** to `strauto.example.com` and obtain its client ID and client secret. The app's callback URL is `https://strauto.example.com/api/oauth_callback`.
 
@@ -44,7 +44,7 @@ Use the actual values, not the variable names, in the request. Strava immediatel
 
 The verification GET authenticates with `hub.verify_token` and echoes `hub.challenge`. The registered callback has no query string: its secret is a path segment, and Vercel rewrites that segment to the handler's `key` parameter. Strava can supply its verification query without conflicting with the callback URL. Event POSTs require the callback key and the matching subscription ID.
 
-Set a Supabase Cron HTTP job to `POST https://strauto.example.com/api/process_events` every minute with `Authorization: Bearer YOUR_WORKER_SECRET`. Store the token in Supabase Vault or its secret management. Upload a test Weight Training activity and verify Strava reports `hide_from_home: true`; confirm it no longer appears in followers' feeds. This action does not make the activity private on your profile. Check the `activity_events` table for failed rows if processing does not complete.
+Set a Supabase Cron HTTP job named `strauto-process-events` to `POST https://strauto.example.com/api/process_events` every minute with `Authorization: Bearer YOUR_WORKER_SECRET`. Store the token in Supabase Vault or its secret management. Upload a test Weight Training activity and verify Strava reports `hide_from_home: true`; confirm it no longer appears in followers' feeds. This action does not make the activity private on your profile. Check the `activity_events` table for failed rows if processing does not complete.
 
 ## 4. Roll out the automation dashboard
 
@@ -68,7 +68,7 @@ select * from public.activity_queue_health();
 
 The result contains counts of pending, processing, done, and failed events, plus the number of due events and the oldest due time. Due work includes expired processing leases and excludes retries scheduled for the future. Investigate any failed events or work overdue by more than ten minutes. Also check scheduler execution and HTTP responses; queue health alone does not prove the worker or Strava is reachable. Client and anonymous roles cannot call this function.
 
-Worker responses distinguish `processed`, `retrying`, and `failed`. `failed` means retries were exhausted; these rows remain available for investigation. Worker logs summarize these counts without activity IDs or upstream error bodies. External alert delivery must be configured separately in your monitoring system.
+Worker responses distinguish `processed`, `retrying`, and `failed`. `failed` means retries were exhausted; these rows remain available for investigation. Worker logs summarize these counts without activity IDs or upstream error bodies. To be alerted automatically, see [Alert on queue problems](#9-alert-on-queue-problems).
 
 Schedule bounded cleanup in Supabase Cron, for example hourly:
 
@@ -114,4 +114,36 @@ Run every suite in a disposable database, never a real project:
 
 ```sh
 psql -v ON_ERROR_STOP=1 -f supabase/tests/run_details.sql "$DATABASE_URL"
+```
+
+## 9. Alert on queue problems
+
+Apply `007_service_health.sql`. It adds `public.service_health()`, a read-only, server-only function that reports a problem when:
+
+- any event has exhausted its retries (`failed`);
+- due work is more than ten minutes overdue;
+- there is not exactly one active Supabase Cron job named `strauto-process-events`, or pg_cron is not installed;
+- that job has not started a run in the last three minutes, or its latest run failed.
+
+It returns aggregate counts only. Applying it changes no data, and older releases ignore it.
+
+Set `MONITOR_SECRET` on the deployment to a fresh random value of at least 32 characters, then redeploy. `GET /api/queue_health` with `Authorization: Bearer <MONITOR_SECRET>` returns `200` when healthy and `503` with the list of issues otherwise. It returns `401` while the secret is unset, too short, or wrong, so the endpoint stays closed until you configure it.
+
+The scheduled workflow `.github/workflows/queue-health.yml` calls the endpoint every 15 minutes. In the GitHub repository settings, add these Actions secrets:
+
+| Secret | Value |
+| --- | --- |
+| `QUEUE_HEALTH_URL` | `https://strauto.example.com/api/queue_health` |
+| `MONITOR_SECRET` | the same value as the deployment |
+| `TELEGRAM_BOT_TOKEN` | optional: a Telegram bot's token |
+| `TELEGRAM_CHAT_ID` | optional: the chat the bot should post to |
+
+Then add the repository variable `QUEUE_HEALTH_ENABLED` with the value `true`, and run the workflow once by hand from the Actions tab to confirm it passes.
+
+The workflow alerts when a problem first appears or changes, once a day while it lasts, and when the service recovers. An unreachable endpoint is reported only after two runs in a row fail, which rides out a single cold start or network blip. A run that raises an alert fails, so GitHub's failed-workflow email is a second channel; without the Telegram secrets it is the only one. Issue details go only to Telegram, because Actions logs of a public repository are public. GitHub runs scheduled workflows on a best-effort basis, often several minutes late, and disables them after 60 days without repository activity; re-enable it from the Actions tab if that happens.
+
+Run the database suite in a disposable database, never a real project:
+
+```sh
+psql -v ON_ERROR_STOP=1 -f supabase/tests/service_health.sql "$DATABASE_URL"
 ```
