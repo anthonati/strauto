@@ -42,3 +42,4 @@ supabase/.temp/
 # Playwright
 test-results/
 playwright-report/
+__pycache__/
