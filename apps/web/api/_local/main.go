@@ -18,6 +18,7 @@ func main() {
 	http.HandleFunc("/api/webhook", strauto.Webhook)
 	http.HandleFunc("/api/process_events", strauto.ProcessEvents)
 	http.HandleFunc("/api/queue_health", strauto.QueueHealth)
+	http.HandleFunc("/api/gear", strauto.Gear)
 	fmt.Println("Starting Strauto API on :8080")
 	if err := http.ListenAndServe(":8080", nil); err != nil {
 		panic(err)

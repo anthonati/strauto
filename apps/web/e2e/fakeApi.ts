@@ -3,14 +3,15 @@ import type { Page } from '@playwright/test'
 export interface Rule {
   id: number
   name: string
-  rule_type: 'mute_activity' | 'rename_activity' | 'mark_commute'
+  rule_type: 'mute_activity' | 'rename_activity' | 'mark_commute' | 'set_sport_type' | 'mark_trainer' | 'set_gear'
   sport_type: string
   action_value: string
+  action_label?: string
   enabled: boolean
 }
 
 /** A stateful fake of the Strauto API, so saved rules survive a reload. */
-export async function fakeApi(page: Page, options: { connected?: boolean } = {}) {
+export async function fakeApi(page: Page, options: { connected?: boolean; gearAccess?: boolean } = {}) {
   const state = {
     connected: options.connected ?? true,
     rules: [{ id: 1, name: 'Mute weight training', rule_type: 'mute_activity', sport_type: 'WeightTraining', action_value: '', enabled: true }] as Rule[],
@@ -30,6 +31,12 @@ export async function fakeApi(page: Page, options: { connected?: boolean } = {})
       const buckets = Array.from({ length: 30 }, (_, i) => ({ start: day(29 - i), total: i % 3, by_rule: { 1: i % 3 } }))
       return json(200, { range: url.searchParams.get('range'), bucket: 'day', time_zone: 'UTC', total: buckets.reduce((n, b) => n + b.total, 0), buckets })
     }
+    if (path === 'gear') {
+      return json(200, options.gearAccess ? { access: true, gear: [
+        { id: 'b1', name: 'Road bike', kind: 'bike', primary: true, retired: false },
+        { id: 'g7', name: 'Pegasus', kind: 'shoe', primary: true, retired: false },
+      ] } : { access: false, gear: [] })
+    }
     if (path === 'disconnect') { state.connected = false; state.disconnected = true; return json(204) }
     if (path === 'automation') {
       if (request.method() === 'GET') {
@@ -44,7 +51,8 @@ export async function fakeApi(page: Page, options: { connected?: boolean } = {})
       }
       const body = request.postDataJSON() as Rule
       if (request.method() === 'DELETE') { state.rules = state.rules.filter((rule) => rule.id !== body.id); return json(204) }
-      const saved = { ...body, id: body.id || Math.max(0, ...state.rules.map((rule) => rule.id)) + 1 }
+      const label = body.rule_type === 'set_gear' ? ({ b1: 'Road bike', g7: 'Pegasus' } as Record<string, string>)[body.action_value] ?? '' : ''
+      const saved = { ...body, action_label: label, id: body.id || Math.max(0, ...state.rules.map((rule) => rule.id)) + 1 }
       state.rules = request.method() === 'POST' ? [...state.rules, saved] : state.rules.map((rule) => rule.id === saved.id ? saved : rule)
       return json(request.method() === 'POST' ? 201 : 200, saved)
     }

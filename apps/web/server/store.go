@@ -32,6 +32,8 @@ type automationSubscription struct {
 	Name        string `json:"name"`
 	SportType   string `json:"sport_type"`
 	ActionValue string `json:"action_value"`
+	// ActionLabel is the gear's name for set_gear rules, set by the server.
+	ActionLabel string `json:"action_label"`
 	Enabled     bool   `json:"enabled"`
 }
 
@@ -151,10 +153,10 @@ func automationDashboard(ctx context.Context, c config, ownerID int64) (automati
 
 func saveAutomation(ctx context.Context, c config, ownerID int64, rule automationSubscription) (automationSubscription, int, error) {
 	var rows []automationSubscription
-	status, err := dbRequest(ctx, c, http.MethodPost, "rpc/save_automation", map[string]any{
+	status, err := dbRequest(ctx, c, http.MethodPost, "rpc/save_automation_v2", map[string]any{
 		"p_owner_id": ownerID, "p_id": rule.ID, "p_name": rule.Name,
 		"p_rule_type": rule.RuleType, "p_sport_type": rule.SportType,
-		"p_action_value": rule.ActionValue, "p_enabled": rule.Enabled,
+		"p_action_value": rule.ActionValue, "p_action_label": rule.ActionLabel, "p_enabled": rule.Enabled,
 	}, nil, &rows)
 	if err != nil {
 		return automationSubscription{}, status, err

@@ -32,6 +32,7 @@ describe('API client', () => {
     [422, '', 'You can save up to 10 automations. Delete one before adding another.'],
     [404, '', 'This automation no longer exists. Refresh to see the latest list.'],
     [400, '', 'Check the automation fields, or refresh the page if you have an older version open.'],
+    [403, '', 'Strauto can’t see your gear yet. Connect your gear, then try again.'],
     [503, 'automation is not configured\n', 'Automatic processing is still being set up. You can save your automation paused.'],
     [503, 'Strauto is not configured', 'Strauto is not configured yet.'],
     [502, '', 'The request failed. Please try again.'],

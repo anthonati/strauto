@@ -1,4 +1,4 @@
-import { Pencil, Pause, Play, Trash2, VolumeX, Type, Bike, ArrowRight } from 'lucide-react'
+import { Pencil, Pause, Play, Trash2, VolumeX, Type, Bike, ArrowRight, ArrowLeftRight, Gauge, Wrench } from 'lucide-react'
 import type { AutomationSummary } from '../lib/api'
 import { actionSummary, sportLabel } from '../lib/automations'
 
@@ -12,7 +12,7 @@ interface AutomationCardProps {
 }
 
 const outcomes = { applied: 'Activity updated', skipped: 'No change needed', failed: 'Attempt failed' }
-const icons = { mute_activity: VolumeX, rename_activity: Type, mark_commute: Bike }
+const icons = { mute_activity: VolumeX, rename_activity: Type, mark_commute: Bike, set_sport_type: ArrowLeftRight, mark_trainer: Gauge, set_gear: Wrench }
 
 export function AutomationCard({ automation, configured, busy, onToggle, onEdit, onDelete }: AutomationCardProps) {
   const Icon = icons[automation.rule_type]

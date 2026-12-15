@@ -6,10 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
 )
+
+// gearIDPattern matches Strava gear IDs such as b1234567 (bike) or g1234567 (shoes).
+var gearIDPattern = regexp.MustCompile(`^[A-Za-z0-9]{1,40}$`)
 
 var sportTypes = []string{"*", "Run", "TrailRun", "VirtualRun", "Walk", "Hike", "Ride",
 	"MountainBikeRide", "GravelRide", "EBikeRide", "VirtualRide", "Swim", "WeightTraining",
@@ -31,11 +35,18 @@ func (s automationSubscription) valid() bool {
 	if s.ID < 0 || utf8.RuneCountInString(s.Name) < 1 || utf8.RuneCountInString(s.Name) > 80 || !slices.Contains(sportTypes, s.SportType) {
 		return false
 	}
+	if s.RuleType != "set_gear" && s.ActionLabel != "" || utf8.RuneCountInString(s.ActionLabel) > 100 {
+		return false
+	}
 	switch s.RuleType {
-	case "mute_activity", "mark_commute":
+	case "mute_activity", "mark_commute", "mark_trainer":
 		return s.ActionValue == ""
 	case "rename_activity":
 		return utf8.RuneCountInString(s.ActionValue) >= 1 && utf8.RuneCountInString(s.ActionValue) <= 100 && !strings.ContainsAny(s.ActionValue, "\r\n\x00")
+	case "set_sport_type":
+		return s.ActionValue != "*" && s.ActionValue != s.SportType && slices.Contains(sportTypes, s.ActionValue)
+	case "set_gear":
+		return gearIDPattern.MatchString(s.ActionValue)
 	}
 	return false
 }
@@ -87,6 +98,12 @@ func desiredChange(rule automationSubscription, a activity) (string, any, bool, 
 		return "commute", true, !a.Commute, nil
 	case "rename_activity":
 		return "name", rule.ActionValue, a.Name != rule.ActionValue, nil
+	case "set_sport_type":
+		return "sport_type", rule.ActionValue, a.SportType != rule.ActionValue, nil
+	case "mark_trainer":
+		return "trainer", true, !a.Trainer, nil
+	case "set_gear":
+		return "gear_id", rule.ActionValue, a.GearID != rule.ActionValue, nil
 	}
 	return "", nil, false, errors.New("unsupported automation action")
 }
@@ -99,11 +116,17 @@ func confirmsChange(a activity, field string, value any) bool {
 		return a.Commute == value
 	case "name":
 		return a.Name == value
+	case "sport_type":
+		return a.SportType == value
+	case "trainer":
+		return a.Trainer == value
+	case "gear_id":
+		return a.GearID == value
 	}
 	return false
 }
 
-// applyAutomations updates details.Name when Strava confirms a new title.
+// applyAutomations updates details when Strava confirms a new title or sport type.
 func applyAutomations(ctx context.Context, token string, a activity, rules []automationSubscription, runs []automationRun, details *runActivity) error {
 	changes := map[string]any{}
 	fields := make([]string, len(rules))
@@ -137,6 +160,9 @@ func applyAutomations(ctx context.Context, token string, a activity, rules []aut
 	}
 	if updated.Name != "" {
 		details.Name = updated.Name
+	}
+	if updated.SportType != "" {
+		details.SportType = updated.SportType
 	}
 	var confirmationErr error
 	for i, field := range fields {

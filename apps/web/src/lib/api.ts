@@ -4,7 +4,7 @@ export interface ConnectedAthlete {
   mute_weight_training: boolean
 }
 
-export type AutomationType = 'mute_activity' | 'rename_activity' | 'mark_commute'
+export type AutomationType = 'mute_activity' | 'rename_activity' | 'mark_commute' | 'set_sport_type' | 'mark_trainer' | 'set_gear'
 
 export interface AutomationDefinition {
   id: number
@@ -12,7 +12,23 @@ export interface AutomationDefinition {
   rule_type: AutomationType
   sport_type: string
   action_value: string
+  /** The gear's name for set_gear rules. Set by the server; ignored when saving. */
+  action_label?: string
   enabled: boolean
+}
+
+export interface GearItem {
+  id: string
+  name: string
+  kind: 'bike' | 'shoe'
+  primary: boolean
+  retired: boolean
+}
+
+/** access is false until the athlete lets Strauto read their gear. */
+export interface GearList {
+  access: boolean
+  gear: GearItem[]
 }
 
 export interface AutomationSummary extends AutomationDefinition {
@@ -82,6 +98,7 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
     if (response.status === 409) throw new Error('An enabled automation already performs this action for the same activity type. Pause it or choose a different activity type.')
     if (response.status === 422) throw new Error('You can save up to 10 automations. Delete one before adding another.')
     if (response.status === 404) throw new Error('This automation no longer exists. Refresh to see the latest list.')
+    if (response.status === 403) throw new Error('Strauto can’t see your gear yet. Connect your gear, then try again.')
     if (response.status === 400) throw new Error('Check the automation fields, or refresh the page if you have an older version open.')
     const detail = response.status === 503 ? await response.text() : ''
     if (detail.trim() === 'automation is not configured') {
@@ -93,15 +110,22 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
   return response.json() as Promise<T>
 }
 
+export function getGear() {
+  return request<GearList>('gear')
+}
+
 export function getMe() {
   return request<ConnectedAthlete>('me')
 }
 
 export function saveAutomation(automation: AutomationDefinition) {
+  // The server looks up the gear's name itself, so the label is never sent.
+  const definition = { ...automation }
+  delete definition.action_label
   return request<AutomationDefinition>('automation', {
     method: automation.id ? 'PATCH' : 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(automation),
+    body: JSON.stringify(definition),
   })
 }
 
