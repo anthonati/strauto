@@ -90,6 +90,40 @@ test('a sport type rule can be created', async ({ page }) => {
   await expect(card.getByText('Change to virtual ride')).toBeVisible()
 })
 
+test('a rule with conditions can be created and moved first, and both survive a reload', async ({ page }) => {
+  const state = await fakeApi(page)
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Add automation' }).click()
+  await page.getByLabel('Automation name').fill('Commutes')
+  await page.getByLabel('Activity type is').selectOption('Ride')
+  await page.getByLabel('Perform this action').selectOption('mark_commute')
+  const addCondition = async (label: string) => {
+    await page.getByLabel('Condition to add').selectOption({ label })
+    await page.getByRole('button', { name: 'Add condition' }).click()
+  }
+  await addCondition('Day of the week')
+  await page.getByText('Sat', { exact: true }).click()
+  await addCondition('Start time')
+  await page.getByLabel('Starts at or after').fill('22:00')
+  await page.getByLabel('Starts before').fill('05:00')
+  await addCondition('Distance at most')
+  await page.getByLabel('Distance at most (miles)').fill('12.5')
+  await expect(page.getByText('When a new ride activity is uploaded and it starts on Monday, Tuesday, Wednesday, Thursday, Friday and Saturday, it starts between 22:00 and 05:00 and it is at most 12.5 miles, mark it as a commute.')).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+  await page.getByRole('button', { name: 'Create automation' }).click()
+  await expect(page.getByText('Commutes saved and active.')).toBeVisible()
+
+  await page.getByRole('button', { name: 'Move Commutes up' }).click()
+  await expect(page.getByText('Commutes moved up.')).toBeVisible()
+  expect(state.orders).toEqual([[2, 1]])
+
+  await page.reload()
+  await expect(page.locator('article h3')).toHaveText(['Commutes', 'Mute weight training'])
+  const chips = page.locator('article', { has: page.getByRole('heading', { name: 'Commutes' }) }).getByRole('list', { name: 'Only when' }).getByRole('listitem')
+  await expect(chips).toHaveText(['Mon, Tue, Wed, Thu, Fri, Sat', 'Starts 22:00–05:00', 'Up to 12.5 miles'])
+  await expect(page.getByRole('button', { name: 'Move Commutes up' })).toBeDisabled()
+})
+
 test('disconnecting returns to the login page', async ({ page }) => {
   const state = await fakeApi(page)
   await page.goto('/')

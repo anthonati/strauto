@@ -154,7 +154,13 @@ type activity struct {
 	Commute      bool   `json:"commute"`
 	Trainer      bool   `json:"trainer"`
 	GearID       string `json:"gear_id"`
-	Athlete      struct {
+	// Read by rule conditions.
+	Distance       float64 `json:"distance"`
+	MovingTime     int64   `json:"moving_time"`
+	StartDateLocal string  `json:"start_date_local"`
+	Manual         bool    `json:"manual"`
+	DeviceName     string  `json:"device_name"`
+	Athlete        struct {
 		ID int64 `json:"id"`
 	} `json:"athlete"`
 }

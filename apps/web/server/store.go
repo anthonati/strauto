@@ -34,7 +34,11 @@ type automationSubscription struct {
 	ActionValue string `json:"action_value"`
 	// ActionLabel is the gear's name for set_gear rules, set by the server.
 	ActionLabel string `json:"action_label"`
-	Enabled     bool   `json:"enabled"`
+	// Conditions must all match, in addition to SportType.
+	Conditions []ruleCondition `json:"conditions"`
+	// Position orders rules; when two set the same field differently, the first wins.
+	Position int  `json:"position"`
+	Enabled  bool `json:"enabled"`
 }
 
 type automationSummary struct {
@@ -153,10 +157,15 @@ func automationDashboard(ctx context.Context, c config, ownerID int64) (automati
 
 func saveAutomation(ctx context.Context, c config, ownerID int64, rule automationSubscription) (automationSubscription, int, error) {
 	var rows []automationSubscription
-	status, err := dbRequest(ctx, c, http.MethodPost, "rpc/save_automation_v2", map[string]any{
+	conditions := rule.Conditions
+	if conditions == nil {
+		conditions = []ruleCondition{}
+	}
+	status, err := dbRequest(ctx, c, http.MethodPost, "rpc/save_automation_v3", map[string]any{
 		"p_owner_id": ownerID, "p_id": rule.ID, "p_name": rule.Name,
 		"p_rule_type": rule.RuleType, "p_sport_type": rule.SportType,
-		"p_action_value": rule.ActionValue, "p_action_label": rule.ActionLabel, "p_enabled": rule.Enabled,
+		"p_action_value": rule.ActionValue, "p_action_label": rule.ActionLabel,
+		"p_conditions": conditions, "p_enabled": rule.Enabled,
 	}, nil, &rows)
 	if err != nil {
 		return automationSubscription{}, status, err
@@ -165,6 +174,12 @@ func saveAutomation(ctx context.Context, c config, ownerID int64, rule automatio
 		return automationSubscription{}, 500, errors.New("unexpected automation save result")
 	}
 	return rows[0].normalized(), status, nil
+}
+
+// reorderAutomations sets the order of all the athlete's rules. It returns
+// status 409 when ids is not exactly their current set of rules.
+func reorderAutomations(ctx context.Context, c config, ownerID int64, ids []int64) (int, error) {
+	return dbRequest(ctx, c, http.MethodPost, "rpc/reorder_automations", map[string]any{"p_owner_id": ownerID, "p_ids": ids}, nil, nil)
 }
 
 func deleteAutomation(ctx context.Context, c config, ownerID, id int64) (bool, error) {

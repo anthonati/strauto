@@ -1,6 +1,6 @@
-import { Pencil, Pause, Play, Trash2, VolumeX, Type, Bike, ArrowRight, ArrowLeftRight, Gauge, Wrench } from 'lucide-react'
+import { Pencil, Pause, Play, Trash2, VolumeX, Type, Bike, ArrowRight, ArrowLeftRight, Gauge, Wrench, ChevronUp, ChevronDown } from 'lucide-react'
 import type { AutomationSummary } from '../lib/api'
-import { actionSummary, sportLabel } from '../lib/automations'
+import { actionSummary, conditionSummary, kindOf, sportLabel } from '../lib/automations'
 
 interface AutomationCardProps {
   automation: AutomationSummary
@@ -9,12 +9,16 @@ interface AutomationCardProps {
   onToggle: () => void
   onEdit: () => void
   onDelete: () => void
+  /** Left out for the first rule (up) or the last (down). */
+  onMoveUp?: () => void
+  onMoveDown?: () => void
 }
 
 const outcomes = { applied: 'Activity updated', skipped: 'No change needed', failed: 'Attempt failed' }
 const icons = { mute_activity: VolumeX, rename_activity: Type, mark_commute: Bike, set_sport_type: ArrowLeftRight, mark_trainer: Gauge, set_gear: Wrench }
 
-export function AutomationCard({ automation, configured, busy, onToggle, onEdit, onDelete }: AutomationCardProps) {
+export function AutomationCard({ automation, configured, busy, onToggle, onEdit, onDelete, onMoveUp, onMoveDown }: AutomationCardProps) {
+  const conditions = automation.conditions ?? []
   const Icon = icons[automation.rule_type]
   const status = !configured ? 'Setup pending' : automation.enabled ? 'Active' : 'Paused'
   return (
@@ -31,6 +35,9 @@ export function AutomationCard({ automation, configured, busy, onToggle, onEdit,
             <ArrowRight size={14} aria-hidden='true' />
             <span className='break-words'>{actionSummary(automation)}</span>
           </p>
+          {conditions.length > 0 && <ul aria-label='Only when' className='mt-2 flex flex-wrap gap-1.5'>
+            {conditions.map((condition) => <li key={kindOf(condition)} className='break-words rounded-md border border-slate-200 dark:border-slate-700 px-2 py-0.5 text-xs text-slate-600 dark:text-slate-400'>{conditionSummary(condition)}</li>)}
+          </ul>}
         </div>
       </div>
       <dl className='mt-6 grid grid-cols-2 gap-4 border-t border-slate-100 dark:border-slate-800 pt-4'>
@@ -46,7 +53,11 @@ export function AutomationCard({ automation, configured, busy, onToggle, onEdit,
         <button type='button' onClick={onToggle} disabled={busy || (!configured && !automation.enabled)} aria-label={`${automation.enabled ? 'Pause' : 'Resume'} ${automation.name}`} className='inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50'>
           {automation.enabled ? <Pause size={14} aria-hidden='true' /> : <Play size={14} aria-hidden='true' />}{automation.enabled ? 'Pause' : 'Resume'}
         </button>
-        <button type='button' onClick={onDelete} disabled={busy} aria-label={`Delete ${automation.name}`} className='ml-auto rounded-lg p-2 text-slate-400 dark:text-slate-500 hover:bg-red-50 dark:hover:bg-red-950/40 hover:text-red-700 dark:hover:text-red-400 disabled:opacity-50'><Trash2 size={16} aria-hidden='true' /></button>
+        {(onMoveUp || onMoveDown) && <span className='ml-auto flex items-center'>
+          <button type='button' onClick={onMoveUp} disabled={busy || !onMoveUp} aria-label={`Move ${automation.name} up`} title='Run earlier' className='rounded-lg p-2 text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-30'><ChevronUp size={16} aria-hidden='true' /></button>
+          <button type='button' onClick={onMoveDown} disabled={busy || !onMoveDown} aria-label={`Move ${automation.name} down`} title='Run later' className='rounded-lg p-2 text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-30'><ChevronDown size={16} aria-hidden='true' /></button>
+        </span>}
+        <button type='button' onClick={onDelete} disabled={busy} aria-label={`Delete ${automation.name}`} className={`${onMoveUp || onMoveDown ? '' : 'ml-auto '}rounded-lg p-2 text-slate-400 dark:text-slate-500 hover:bg-red-50 dark:hover:bg-red-950/40 hover:text-red-700 dark:hover:text-red-400 disabled:opacity-50`}><Trash2 size={16} aria-hidden='true' /></button>
       </div>
     </article>
   )

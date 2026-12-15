@@ -21,6 +21,9 @@ var sportTypes = []string{"*", "Run", "TrailRun", "VirtualRun", "Walk", "Hike", 
 	"RockClimbing", "AlpineSki", "NordicSki", "Snowboard"}
 
 func (s automationSubscription) normalized() automationSubscription {
+	if s.Conditions == nil {
+		s.Conditions = []ruleCondition{}
+	}
 	if s.RuleType == "mute_weight_training" {
 		s.RuleType = "mute_activity"
 		s.SportType = "WeightTraining"
@@ -35,7 +38,7 @@ func (s automationSubscription) valid() bool {
 	if s.ID < 0 || utf8.RuneCountInString(s.Name) < 1 || utf8.RuneCountInString(s.Name) > 80 || !slices.Contains(sportTypes, s.SportType) {
 		return false
 	}
-	if s.RuleType != "set_gear" && s.ActionLabel != "" || utf8.RuneCountInString(s.ActionLabel) > 100 {
+	if s.RuleType != "set_gear" && s.ActionLabel != "" || utf8.RuneCountInString(s.ActionLabel) > 100 || !validConditions(s.Conditions) {
 		return false
 	}
 	switch s.RuleType {
@@ -55,7 +58,9 @@ type automationRun struct {
 	SubscriptionID int64  `json:"subscription_id"`
 	Checked        bool   `json:"checked"`
 	Outcome        string `json:"outcome"`
-	// Reason says why a skipped run made no change: sport_mismatch or already_set.
+	// Reason says why a skipped run made no change: sport_mismatch,
+	// condition_mismatch, already_set, or overridden (an earlier rule set the
+	// same field to something else).
 	Reason string `json:"reason,omitempty"`
 }
 
@@ -74,11 +79,17 @@ func recordAutomationRuns(ctx context.Context, c config, ownerID, activityID int
 	return err
 }
 
-func skipReason(rule automationSubscription, a activity) string {
+// mismatch says why a rule does not apply to an activity, or "" if it does.
+func mismatch(rule automationSubscription, a activity) string {
 	if rule = rule.normalized(); rule.SportType != "*" && rule.SportType != a.SportType {
 		return "sport_mismatch"
 	}
-	return "already_set"
+	for _, c := range rule.Conditions {
+		if !c.matches(a) {
+			return "condition_mismatch"
+		}
+	}
+	return ""
 }
 
 // All conditions use the original activity. Each supported action owns one
@@ -88,7 +99,7 @@ func desiredChange(rule automationSubscription, a activity) (string, any, bool, 
 	if !rule.valid() {
 		return "", nil, false, errors.New("unsupported automation definition")
 	}
-	if rule.SportType != "*" && rule.SportType != a.SportType {
+	if mismatch(rule, a) != "" {
 		return "", nil, false, nil
 	}
 	switch rule.RuleType {
@@ -129,18 +140,28 @@ func confirmsChange(a activity, field string, value any) bool {
 // applyAutomations updates details when Strava confirms a new title or sport type.
 func applyAutomations(ctx context.Context, token string, a activity, rules []automationSubscription, runs []automationRun, details *runActivity) error {
 	changes := map[string]any{}
+	// Rules arrive in the athlete's order. The first matching rule claims its
+	// field, even when the activity already has its value; a later rule that
+	// wants a different value is overridden, and one that agrees is harmless.
+	claimed := map[string]any{}
 	fields := make([]string, len(rules))
 	for i, rule := range rules {
 		field, value, needed, err := desiredChange(rule, a)
 		if err != nil {
 			return err
 		}
-		if !needed {
-			runs[i].Outcome, runs[i].Reason = "skipped", skipReason(rule, a)
+		if field == "" {
+			runs[i].Outcome, runs[i].Reason = "skipped", mismatch(rule, a)
 			continue
 		}
-		if previous, exists := changes[field]; exists && previous != value {
-			return errors.New("conflicting automation actions")
+		if previous, exists := claimed[field]; exists && previous != value {
+			runs[i].Outcome, runs[i].Reason = "skipped", "overridden"
+			continue
+		}
+		claimed[field] = value
+		if !needed {
+			runs[i].Outcome, runs[i].Reason = "skipped", "already_set"
+			continue
 		}
 		changes[field], fields[i] = value, field
 	}

@@ -6,6 +6,19 @@ export interface ConnectedAthlete {
 
 export type AutomationType = 'mute_activity' | 'rename_activity' | 'mark_commute' | 'set_sport_type' | 'mark_trainer' | 'set_gear'
 
+/**
+ * An extra test a rule applies after its activity type; every one must match.
+ * Distances are miles, moving times whole minutes, weekdays ISO numbers
+ * (Monday is 1, Sunday 7), and start times the activity's local "HH:MM",
+ * as a window that may run past midnight.
+ */
+export type RuleCondition =
+  | { field: 'distance' | 'moving_time'; op: 'gte' | 'lte'; value: number }
+  | { field: 'weekday'; op: 'in'; value: number[] }
+  | { field: 'start_time'; op: 'between'; value: [string, string] }
+  | { field: 'trainer' | 'commute' | 'manual'; op: 'is'; value: boolean }
+  | { field: 'device_name'; op: 'contains'; value: string }
+
 export interface AutomationDefinition {
   id: number
   name: string
@@ -14,6 +27,8 @@ export interface AutomationDefinition {
   action_value: string
   /** The gear's name for set_gear rules. Set by the server; ignored when saving. */
   action_label?: string
+  /** Missing on rules saved before conditions existed. */
+  conditions?: RuleCondition[]
   enabled: boolean
 }
 
@@ -32,6 +47,8 @@ export interface GearList {
 }
 
 export interface AutomationSummary extends AutomationDefinition {
+  /** Rules run in this order; when two change the same field, the first wins. */
+  position?: number
   activities_checked: number
   activities_updated: number
   failed_activities: number
@@ -56,7 +73,8 @@ export interface AutomationDashboard {
     /** Saved since run details were added; null on older runs. */
     activity_name: string | null
     activity_sport_type: string | null
-    skip_reason: 'sport_mismatch' | 'already_set' | null
+    /** overridden: an earlier rule in the athlete's order changed the same field. */
+    skip_reason: 'sport_mismatch' | 'condition_mismatch' | 'already_set' | 'overridden' | null
   }>
   automation_configured: boolean
   max_automations: number
@@ -95,7 +113,7 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
   })
   if (response.status === 401) throw new Error('not connected')
   if (!response.ok) {
-    if (response.status === 409) throw new Error('An enabled automation already performs this action for the same activity type. Pause it or choose a different activity type.')
+    if (response.status === 409) throw new Error('Your automations changed in another window. Refresh to see the latest list.')
     if (response.status === 422) throw new Error('You can save up to 10 automations. Delete one before adding another.')
     if (response.status === 404) throw new Error('This automation no longer exists. Refresh to see the latest list.')
     if (response.status === 403) throw new Error('Strauto can’t see your gear yet. Connect your gear, then try again.')
@@ -126,6 +144,15 @@ export function saveAutomation(automation: AutomationDefinition) {
     method: automation.id ? 'PATCH' : 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(definition),
+  })
+}
+
+/** Saves the order rules run in. ids lists every rule once, first rule first. */
+export function reorderAutomations(ids: number[]) {
+  return request<void>('automation_order', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ids }),
   })
 }
 

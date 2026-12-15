@@ -6,7 +6,7 @@ The message `server configuration is incomplete` means the Go API cannot read it
 
 ## 1. Prepare the external projects
 
-Create a Supabase project and apply [`001_initial.sql`](../supabase/001_initial.sql), [`002_automation_history.sql`](../supabase/002_automation_history.sql), [`003_queue_operations.sql`](../supabase/003_queue_operations.sql), [`004_automation_chart.sql`](../supabase/004_automation_chart.sql), [`005_automation_builder.sql`](../supabase/005_automation_builder.sql), [`006_run_details.sql`](../supabase/006_run_details.sql), [`007_service_health.sql`](../supabase/007_service_health.sql), and [`008_more_actions.sql`](../supabase/008_more_actions.sql) in order. In Supabase **Project Settings → API Keys**, create a secret key (`sb_secret_...`) for the server. The legacy service-role JWT is supported through `SUPABASE_SERVICE_ROLE_KEY`, but new deployments should use `SUPABASE_SECRET_KEY`. Never put either key in a `VITE_` variable or commit it.
+Create a Supabase project and apply [`001_initial.sql`](../supabase/001_initial.sql), [`002_automation_history.sql`](../supabase/002_automation_history.sql), [`003_queue_operations.sql`](../supabase/003_queue_operations.sql), [`004_automation_chart.sql`](../supabase/004_automation_chart.sql), [`005_automation_builder.sql`](../supabase/005_automation_builder.sql), [`006_run_details.sql`](../supabase/006_run_details.sql), [`007_service_health.sql`](../supabase/007_service_health.sql), [`008_more_actions.sql`](../supabase/008_more_actions.sql), and [`009_rule_conditions.sql`](../supabase/009_rule_conditions.sql) in order. In Supabase **Project Settings → API Keys**, create a secret key (`sb_secret_...`) for the server. The legacy service-role JWT is supported through `SUPABASE_SERVICE_ROLE_KEY`, but new deployments should use `SUPABASE_SECRET_KEY`. Never put either key in a `VITE_` variable or commit it.
 
 Create a Strava API application in the Strava API dashboard. Set **Authorization Callback Domain** to `strauto.example.com` and obtain its client ID and client secret. The app's callback URL is `https://strauto.example.com/api/oauth_callback`.
 
@@ -96,7 +96,7 @@ psql -v ON_ERROR_STOP=1 -f supabase/tests/automation_chart.sql "$DATABASE_URL"
 
 Apply `005_automation_builder.sql` before deploying the builder. It adds a name, activity type and action value to each automation, and adds functions to save, delete and list rules. Existing mute rules keep their IDs and history and become "Mute weight training" rules. The previous application keeps working after the migration: its mute toggle still writes through the compatibility trigger, and the worker still finds the mute rule. The migration enables no new rules.
 
-Once the builder is deployed, a page opened from the previous release gets a prompt to refresh when it tries to save. The database rejects overlapping enabled rules and more than ten rules per athlete, even if two saves arrive at once.
+Once the builder is deployed, a page opened from the previous release gets a prompt to refresh when it tries to save. The database rejects more than ten rules per athlete, even if two saves arrive at once. Until `009_rule_conditions.sql`, it also rejected overlapping enabled rules; see section 11.
 
 Run every suite in a disposable database, never a real project:
 
@@ -168,4 +168,31 @@ Run every suite in a disposable database, never a real project:
 
 ```sh
 psql -v ON_ERROR_STOP=1 -f supabase/tests/more_actions.sql "$DATABASE_URL"
+```
+
+## 11. Rule conditions and order
+
+Apply `009_rule_conditions.sql` before deploying the release with conditions. The release saves rules through `save_automation_v3` and reorders them through `reorder_automations`, which do not exist until the migration is applied. The migration adds two columns, a check, a trigger and functions, and widens the run reasons, so the previous release keeps working after it is applied. Existing rules get no conditions, and their order follows when they were created.
+
+Each rule can carry up to ten conditions, all of which must match, in addition to its activity type. They are stored as JSON and checked by the same rules in the database (`automation_conditions_valid`) and the server:
+
+| Condition | Value |
+| --- | --- |
+| `distance` `gte` / `lte` | miles, more than 0 and at most 1,000, up to two decimals |
+| `moving_time` `gte` / `lte` | whole minutes, 1 to 2,880 |
+| `weekday` `in` | ISO day numbers, Monday 1 to Sunday 7 |
+| `start_time` `between` | two different `HH:MM` times; the window includes the first and excludes the second, and runs past midnight when the first is later |
+| `trainer`, `commute`, `manual` `is` | `true` or `false` |
+| `device_name` `contains` | 1 to 60 characters, matched ignoring case |
+
+Each field and operator may appear once, and a minimum may not exceed its maximum. Day and time use Strava's `start_date_local`, the athlete's wall-clock time where the activity started. Conditions are checked against the activity as uploaded, before any rule changes it.
+
+The database no longer rejects enabled rules that could change the same field for the same activities. Instead, rules run in the athlete's order (`position`). The first matching rule claims its field, even when the activity already has its value; a later matching rule that wants a different value is recorded as skipped with the reason `overridden`, and one that wants the same value is harmless. A rule whose conditions do not match is recorded as skipped with `condition_mismatch`. New rules go to the end of the list. `PUT /api/automation_order` with `{"ids": [...]}`, listing every one of the athlete's rules once, saves a new order; it returns `409` if the list is out of date.
+
+`save_automation_v2` stays for the previous release and keeps its overlap check, so a rule saved from an old page still cannot overlap. It leaves existing conditions unchanged.
+
+Run every suite in a disposable database, never a real project:
+
+```sh
+psql -v ON_ERROR_STOP=1 -f supabase/tests/rule_conditions.sql "$DATABASE_URL"
 ```

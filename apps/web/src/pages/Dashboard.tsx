@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Activity, ArrowUpRight, Plus, RefreshCw, Sparkles } from 'lucide-react'
 import { AutomationCard } from '../components/AutomationCard'
 import { AutomationEditor } from '../components/AutomationEditor'
-import { deleteAutomation, disconnect, getAutomations, saveAutomation, type AutomationDashboard, type AutomationDefinition, type AutomationSummary, type ConnectedAthlete } from '../lib/api'
+import { deleteAutomation, disconnect, getAutomations, reorderAutomations, saveAutomation, type AutomationDashboard, type AutomationDefinition, type AutomationSummary, type ConnectedAthlete } from '../lib/api'
 import { runStatus, sportLabel, templates } from '../lib/automations'
 
 const AutomationChart = lazy(() => import('../components/AutomationChart'))
@@ -13,7 +13,7 @@ interface DashboardProps {
 }
 
 function definition(rule: AutomationDefinition): AutomationDefinition {
-  return { id: rule.id, name: rule.name, rule_type: rule.rule_type, sport_type: rule.sport_type, action_value: rule.action_value, action_label: rule.action_label ?? '', enabled: rule.enabled }
+  return { id: rule.id, name: rule.name, rule_type: rule.rule_type, sport_type: rule.sport_type, action_value: rule.action_value, action_label: rule.action_label ?? '', conditions: rule.conditions ?? [], enabled: rule.enabled }
 }
 
 export function Dashboard({ athlete, onDisconnect }: DashboardProps) {
@@ -122,6 +122,26 @@ export function Dashboard({ athlete, onDisconnect }: DashboardProps) {
     finally { setBusy(false) }
   }
 
+  // Rules run top to bottom; when two change the same field, the higher one wins.
+  async function move(index: number, offset: -1 | 1) {
+    if (!dashboard) return
+    const previous = dashboard.automations
+    const order = [...previous]
+    const [rule] = order.splice(index, 1)
+    order.splice(index + offset, 0, rule)
+    setBusy(true)
+    setError('')
+    setMessage('')
+    setDashboard({ ...dashboard, automations: order })
+    try {
+      await reorderAutomations(order.map((item) => item.id))
+      setMessage(`${rule.name} moved ${offset < 0 ? 'up' : 'down'}.`)
+    } catch (err) {
+      setDashboard((current) => current && ({ ...current, automations: previous }))
+      setError((err as Error).message)
+    } finally { setBusy(false) }
+  }
+
   async function leave() {
     setBusy(true)
     setError('')
@@ -162,14 +182,16 @@ export function Dashboard({ athlete, onDisconnect }: DashboardProps) {
         <div role='status' className='mb-4 text-sm text-emerald-800 dark:text-emerald-300'>{message}</div>
         {!editor && error && <p role='alert' className='mb-4 text-sm text-red-700 dark:text-red-400'>{error}</p>}
         <div className='mb-4 flex items-center justify-between gap-4'>
-          <p className='text-sm text-slate-500 dark:text-slate-400'>{dashboard ? `${activeCount} active · ${dashboard.automations.length - activeCount} paused` : 'Your rules'}</p>
+          <div><p className='text-sm text-slate-500 dark:text-slate-400'>{dashboard ? `${activeCount} active · ${dashboard.automations.length - activeCount} paused` : 'Your rules'}</p>
+            {dashboard && dashboard.automations.length > 1 && <p className='mt-1 text-xs text-slate-500 dark:text-slate-400'>Rules run in this order. If two change the same thing, the first one wins.</p>}</div>
           <button onClick={refresh} disabled={busy || refreshing || !!editor} className='flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50'><RefreshCw size={13} aria-hidden='true' />{refreshing ? 'Refreshing…' : 'Refresh history'}</button>
         </div>
         <div aria-busy={refreshing}>
           {!dashboard && refreshing && <p role='status' className='py-12 text-center text-slate-600 dark:text-slate-400'>Loading your automations…</p>}
           {loadError && <p role='alert' className='mb-4 text-sm text-red-700 dark:text-red-400'>Could not load automations. {loadError} Use Refresh history to try again.</p>}
           <div className='grid items-start gap-4 md:grid-cols-2'>
-            {dashboard?.automations.map((automation) => <AutomationCard key={automation.id} automation={automation} configured={dashboard.automation_configured} busy={unavailable || !!editor} onToggle={() => save({ ...definition(automation), enabled: !automation.enabled })} onEdit={() => edit(automation)} onDelete={() => remove(automation)} />)}
+            {dashboard?.automations.map((automation, index, all) => <AutomationCard key={automation.id} automation={automation} configured={dashboard.automation_configured} busy={unavailable || !!editor} onToggle={() => save({ ...definition(automation), enabled: !automation.enabled })} onEdit={() => edit(automation)} onDelete={() => remove(automation)}
+              onMoveUp={index > 0 ? () => move(index, -1) : undefined} onMoveDown={index < all.length - 1 ? () => move(index, 1) : undefined} />)}
           </div>
           {dashboard && dashboard.automations.length === 0 && <div className='rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-6 py-10 text-center'><Sparkles size={24} className='mx-auto mb-3 text-orange-600 dark:text-orange-400' aria-hidden='true' /><h2 className='text-lg font-semibold text-slate-900 dark:text-slate-100'>A little less work after your workout.</h2><p className='mt-2 text-sm text-slate-500 dark:text-slate-400'>Add your first automation, or start with an idea below.</p></div>}
         </div>

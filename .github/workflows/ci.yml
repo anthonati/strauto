@@ -68,7 +68,7 @@ jobs:
       - name: Run every suite (each one includes the earlier ones)
         env:
           PGPASSWORD: postgres
-        run: psql -v ON_ERROR_STOP=1 -h localhost -U postgres -d postgres -f supabase/tests/more_actions.sql
+        run: psql -v ON_ERROR_STOP=1 -h localhost -U postgres -d postgres -f supabase/tests/rule_conditions.sql
 
   monitoring:
     name: Monitoring script tests

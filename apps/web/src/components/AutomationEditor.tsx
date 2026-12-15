@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { ArrowDown, Check, X } from 'lucide-react'
 import type { AutomationDefinition, AutomationType } from '../lib/api'
-import { actions, rulePreview, sports, targetSports } from '../lib/automations'
+import { actions, conditionProblem, rulePreview, sports, targetSports } from '../lib/automations'
+import { ConditionsEditor } from './ConditionsEditor'
 import { GearPicker } from './GearPicker'
 
 interface AutomationEditorProps {
@@ -16,13 +17,14 @@ interface AutomationEditorProps {
 const inputClass = 'mt-2 w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2.5 text-slate-900 dark:text-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-600 disabled:opacity-50'
 
 export function AutomationEditor({ initial, configured, busy, error, onSave, onCancel }: AutomationEditorProps) {
-  const [rule, setRule] = useState(() => ({ ...initial }))
+  const [rule, setRule] = useState(() => ({ ...initial, conditions: initial.conditions ?? [] }))
   const nameInput = useRef<HTMLInputElement>(null)
   useEffect(() => { nameInput.current?.focus() }, [])
 
   function submit(event: FormEvent) {
     event.preventDefault()
-    onSave({ ...rule, name: rule.name.trim(), action_value: rule.action_value.trim() })
+    const conditions = rule.conditions.map((c) => c.field === 'device_name' ? { ...c, value: c.value.trim() } : c)
+    onSave({ ...rule, name: rule.name.trim(), action_value: rule.action_value.trim(), conditions })
   }
 
   const sameSport = rule.rule_type === 'set_sport_type' && rule.action_value === rule.sport_type
@@ -30,6 +32,7 @@ export function AutomationEditor({ initial, configured, busy, error, onSave, onC
     || (rule.rule_type === 'rename_activity' && !rule.action_value.trim())
     || ((rule.rule_type === 'set_sport_type' || rule.rule_type === 'set_gear') && !rule.action_value)
     || sameSport
+    || rule.conditions.some((c) => conditionProblem(c, rule.conditions))
 
   return (
     <section aria-labelledby='editor-heading' className='mb-8 rounded-2xl border border-orange-200 dark:border-orange-900/60 bg-white dark:bg-slate-900 shadow-sm'>
@@ -53,7 +56,7 @@ export function AutomationEditor({ initial, configured, busy, error, onSave, onC
               <select id='automation-sport' value={rule.sport_type} onChange={(e) => setRule({ ...rule, sport_type: e.target.value })} className={inputClass}>
                 {sports.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
               </select>
-              <p className='mt-3 text-sm text-slate-500 dark:text-slate-400'>Checked after each new upload to Strava.</p>
+              <p className='mt-3 text-sm text-slate-500 dark:text-slate-400'>Checked after each new upload to Strava. Add conditions below to narrow it down.</p>
             </div>
             <div className='rounded-xl bg-slate-50 dark:bg-slate-800/50 p-4'>
               <p className='mb-4 text-xs font-semibold uppercase tracking-widest text-slate-500 dark:text-slate-400'>02 · Then</p>
@@ -64,6 +67,7 @@ export function AutomationEditor({ initial, configured, busy, error, onSave, onC
               <p className='mt-3 text-sm text-slate-500 dark:text-slate-400'>{actions[rule.rule_type].description}</p>
             </div>
           </div>
+          <ConditionsEditor conditions={rule.conditions} onChange={(conditions) => setRule({ ...rule, conditions })} />
           {rule.rule_type === 'rename_activity' && <div>
             <label htmlFor='activity-title' className='text-sm font-medium text-slate-800 dark:text-slate-200'>New activity title</label>
             <input id='activity-title' value={rule.action_value} onChange={(e) => setRule({ ...rule, action_value: e.target.value })} required maxLength={100} pattern='.*\S.*' placeholder='e.g. Morning miles' aria-describedby='title-hint' className={inputClass} />
