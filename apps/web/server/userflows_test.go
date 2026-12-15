@@ -196,20 +196,27 @@ func TestAutomationBuilderSavesForTheSignedInAthlete(t *testing.T) {
 		wantArgs           map[string]any
 	}{
 		{"create", "POST", `{"id":0,"name":" Name runs ","rule_type":"rename_activity","sport_type":"Run","action_value":" Easy run ","enabled":true}`, 200, saved, 201,
-			"rpc/save_automation_v2", map[string]any{"p_owner_id": 42.0, "p_id": 0.0, "p_name": "Name runs", "p_action_value": "Easy run", "p_action_label": "", "p_enabled": true}},
-		{"edit", "PATCH", `{"id":7,"name":"Name runs","rule_type":"rename_activity","sport_type":"TrailRun","action_value":"Easy run","enabled":true}`, 200, saved, 200,
-			"rpc/save_automation_v2", map[string]any{"p_id": 7.0, "p_sport_type": "TrailRun"}},
-		{"pause", "PATCH", `{"id":7,"name":"Name runs","rule_type":"rename_activity","sport_type":"Run","action_value":"Easy run","enabled":false}`, 200, saved, 200,
-			"rpc/save_automation_v2", map[string]any{"p_id": 7.0, "p_enabled": false}},
-		{"resume", "PATCH", `{"id":7,"name":"Name runs","rule_type":"rename_activity","sport_type":"Run","action_value":"Easy run","enabled":true}`, 200, saved, 200,
-			"rpc/save_automation_v2", map[string]any{"p_id": 7.0, "p_enabled": true}},
+			"rpc/save_automation_v3", map[string]any{"p_owner_id": 42.0, "p_id": 0.0, "p_name": "Name runs", "p_action_value": "Easy run", "p_action_label": "", "p_enabled": true}},
+		{"edit", "PATCH", `{"id":7,"name":"Name runs","rule_type":"rename_activity","sport_type":"TrailRun","action_value":"Easy run","conditions":[],"enabled":true}`, 200, saved, 200,
+			"rpc/save_automation_v3", map[string]any{"p_id": 7.0, "p_sport_type": "TrailRun"}},
+		{"pause", "PATCH", `{"id":7,"name":"Name runs","rule_type":"rename_activity","sport_type":"Run","action_value":"Easy run","conditions":[],"enabled":false}`, 200, saved, 200,
+			"rpc/save_automation_v3", map[string]any{"p_id": 7.0, "p_enabled": false}},
+		{"resume", "PATCH", `{"id":7,"name":"Name runs","rule_type":"rename_activity","sport_type":"Run","action_value":"Easy run","conditions":[],"enabled":true}`, 200, saved, 200,
+			"rpc/save_automation_v3", map[string]any{"p_id": 7.0, "p_enabled": true}},
 		{"delete", "DELETE", `{"id":7}`, 200, `true`, 204, "rpc/delete_automation", map[string]any{"p_owner_id": 42.0, "p_id": 7.0}},
-		// The page maps these to its "already performs this action", "limit of 10" and "no longer exists" messages.
-		{"overlaps an enabled rule", "POST", `{"id":0,"name":"Mute all","rule_type":"mute_activity","sport_type":"*","action_value":"","enabled":true}`, 409, `{}`, 409, "rpc/save_automation_v2", nil},
-		{"over the limit", "POST", `{"id":0,"name":"Mute all","rule_type":"mute_activity","sport_type":"*","action_value":"","enabled":false}`, 422, `{}`, 422, "rpc/save_automation_v2", nil},
-		{"edit a deleted rule", "PATCH", `{"id":7,"name":"Mute all","rule_type":"mute_activity","sport_type":"*","action_value":"","enabled":false}`, 404, `{}`, 404, "rpc/save_automation_v2", nil},
+		{"create with conditions", "POST", `{"id":0,"name":"Commutes","rule_type":"mark_commute","sport_type":"Ride","action_value":"","conditions":[{"field":"weekday","op":"in","value":[1,2,3,4,5]},{"field":"distance","op":"lte","value":12.5}],"enabled":true}`, 200, saved, 201,
+			"rpc/save_automation_v3", map[string]any{"p_rule_type": "mark_commute"}},
+		// Rules may overlap now; the first in the athlete's order wins.
+		{"overlaps an enabled rule", "POST", `{"id":0,"name":"Mute all","rule_type":"mute_activity","sport_type":"*","action_value":"","enabled":true}`, 200, saved, 201, "rpc/save_automation_v3", nil},
+		// A page from the previous release would otherwise erase the rule's conditions.
+		{"edit from a page without conditions", "PATCH", `{"id":7,"name":"Name runs","rule_type":"rename_activity","sport_type":"Run","action_value":"Easy run","enabled":false}`, 200, saved, 400, "", nil},
+		{"bad conditions", "POST", `{"id":0,"name":"Mute all","rule_type":"mute_activity","sport_type":"*","action_value":"","conditions":[{"field":"distance","op":"gte","value":-1}],"enabled":true}`, 200, saved, 400, "", nil},
+		{"rejected by the database", "POST", `{"id":0,"name":"Mute all","rule_type":"mute_activity","sport_type":"*","action_value":"","enabled":true}`, 400, `{}`, 400, "rpc/save_automation_v3", nil},
+		// The page maps these to its "limit of 10" and "no longer exists" messages.
+		{"over the limit", "POST", `{"id":0,"name":"Mute all","rule_type":"mute_activity","sport_type":"*","action_value":"","enabled":false}`, 422, `{}`, 422, "rpc/save_automation_v3", nil},
+		{"edit a deleted rule", "PATCH", `{"id":7,"name":"Mute all","rule_type":"mute_activity","sport_type":"*","action_value":"","conditions":[],"enabled":false}`, 404, `{}`, 404, "rpc/save_automation_v3", nil},
 		{"delete a missing rule", "DELETE", `{"id":7}`, 200, `false`, 404, "rpc/delete_automation", nil},
-		{"database unavailable", "POST", `{"id":0,"name":"Mute all","rule_type":"mute_activity","sport_type":"*","action_value":"","enabled":false}`, 503, `{}`, http.StatusBadGateway, "rpc/save_automation_v2", nil},
+		{"database unavailable", "POST", `{"id":0,"name":"Mute all","rule_type":"mute_activity","sport_type":"*","action_value":"","enabled":false}`, 503, `{}`, http.StatusBadGateway, "rpc/save_automation_v3", nil},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			testConfig(t)
@@ -223,6 +230,12 @@ func TestAutomationBuilderSavesForTheSignedInAthlete(t *testing.T) {
 			if response.Code != tt.wantCode {
 				t.Fatalf("status %d %s", response.Code, response.Body.String())
 			}
+			if tt.wantRPC == "" {
+				if len(*calls) > 1 {
+					t.Fatalf("rejected rule reached the database: %v", paths(*calls))
+				}
+				return
+			}
 			last := (*calls)[len(*calls)-1]
 			if last.Path != "example.supabase.co/rest/v1/"+tt.wantRPC {
 				t.Fatalf("calls: %v", paths(*calls))
@@ -230,6 +243,15 @@ func TestAutomationBuilderSavesForTheSignedInAthlete(t *testing.T) {
 			for k, v := range tt.wantArgs {
 				if last.Body[k] != v {
 					t.Fatalf("%s = %v, want %v (%s)", k, last.Body[k], v, last.Raw)
+				}
+			}
+			if tt.wantRPC == "rpc/save_automation_v3" {
+				want := `[]`
+				if strings.Contains(tt.body, `"weekday"`) {
+					want = `[{"field":"weekday","op":"in","value":[1,2,3,4,5]},{"field":"distance","op":"lte","value":12.5}]`
+				}
+				if got, _ := json.Marshal(last.Body["p_conditions"]); string(got) != want {
+					t.Fatalf("p_conditions = %s, want %s", got, want)
 				}
 			}
 			if tt.wantCode == 201 && !strings.Contains(response.Body.String(), `"name":"Name runs"`) {

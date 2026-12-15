@@ -61,7 +61,7 @@ describe('new actions', () => {
     expect(review()).toHaveTextContent('When a new ride activity is uploaded, change its sport type to virtual ride.')
     await user.click(create)
     expect(writes(calls)).toEqual([{ method: 'POST', path: 'automation', body: {
-      id: 0, name: 'Indoor rides', rule_type: 'set_sport_type', sport_type: 'Ride', action_value: 'VirtualRide', enabled: true,
+      id: 0, name: 'Indoor rides', rule_type: 'set_sport_type', sport_type: 'Ride', action_value: 'VirtualRide', conditions: [], enabled: true,
     } }])
     expect(within(await screen.findByRole('article', { name: 'Indoor rides' })).getByText('Change to virtual ride')).toBeInTheDocument()
   })
@@ -97,7 +97,7 @@ describe('new actions', () => {
     await user.click(screen.getByRole('button', { name: 'Create automation' }))
     // The label is the server's to set; only the gear ID is sent.
     expect(writes(calls)).toEqual([{ method: 'POST', path: 'automation', body: {
-      id: 0, name: 'Road bike', rule_type: 'set_gear', sport_type: 'Ride', action_value: 'b1', enabled: true,
+      id: 0, name: 'Road bike', rule_type: 'set_gear', sport_type: 'Ride', action_value: 'b1', conditions: [], enabled: true,
     } }])
     expect(within(await screen.findByRole('article', { name: 'Road bike' })).getByText('Use Road bike')).toBeInTheDocument()
   })

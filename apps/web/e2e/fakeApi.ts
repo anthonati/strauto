@@ -7,6 +7,7 @@ export interface Rule {
   sport_type: string
   action_value: string
   action_label?: string
+  conditions?: Array<{ field: string; op: string; value: unknown }>
   enabled: boolean
 }
 
@@ -16,6 +17,7 @@ export async function fakeApi(page: Page, options: { connected?: boolean; gearAc
     connected: options.connected ?? true,
     rules: [{ id: 1, name: 'Mute weight training', rule_type: 'mute_activity', sport_type: 'WeightTraining', action_value: '', enabled: true }] as Rule[],
     disconnected: false,
+    orders: [] as number[][],
   }
   const today = new Date()
   const day = (offset: number) => new Date(today.getTime() - offset * 86_400_000).toISOString().slice(0, 10)
@@ -36,6 +38,13 @@ export async function fakeApi(page: Page, options: { connected?: boolean; gearAc
         { id: 'b1', name: 'Road bike', kind: 'bike', primary: true, retired: false },
         { id: 'g7', name: 'Pegasus', kind: 'shoe', primary: true, retired: false },
       ] } : { access: false, gear: [] })
+    }
+    if (path === 'automation_order') {
+      const { ids } = request.postDataJSON() as { ids: number[] }
+      if ([...ids].sort().join() !== state.rules.map((rule) => rule.id).sort().join()) return json(409)
+      state.orders.push(ids)
+      state.rules = ids.map((id) => state.rules.find((rule) => rule.id === id)!)
+      return json(204)
     }
     if (path === 'disconnect') { state.connected = false; state.disconnected = true; return json(204) }
     if (path === 'automation') {

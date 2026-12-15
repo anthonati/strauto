@@ -2,7 +2,15 @@
 
 Strauto applies your usual edits to new Strava activities after you upload them. Connect your Strava account, turn on a rule, and Strauto updates matching uploads for you.
 
-Build up to ten rules, each with a condition and an action. The condition is an activity type, or any activity. The action is one of:
+Build up to ten rules. Each rule checks an activity type (or any activity), optionally narrowed by conditions, and performs one action. Every condition must match:
+
+- **Distance** at least or at most a number of miles.
+- **Moving time** at least or at most a number of minutes.
+- **Day of the week** and **start time** window, in the activity's local time. A window such as 22:00 to 05:00 runs past midnight.
+- **Trainer**, **commute** or **manual entry** is or isn't set.
+- **Device name** contains some text, ignoring case.
+
+The action is one of:
 
 - **Mute in feeds:** sets Strava's `hide_from_home`. A muted activity no longer shows up in home and club feeds, but it is not private: it still appears on your profile, depending on your Strava visibility setting.
 - **Rename:** replaces the title with text you choose.
@@ -11,7 +19,7 @@ Build up to ten rules, each with a condition and an action. The condition is an 
 - **Mark as trainer:** sets Strava's trainer flag.
 - **Set gear:** assigns one of your bikes or shoes. Listing your gear needs one extra Strava permission, which Strauto asks for only when you create a gear rule.
 
-Rules can be paused, edited and deleted. Two enabled rules can't change the same field for overlapping activity types. Rules only apply to activities you upload after turning them on. Strauto does not edit older activities.
+Rules can be paused, edited, deleted and reordered. Rules run in your order: when two matching rules change the same field to different values, the first one wins and the later one is recorded as skipped. Rules only apply to activities you upload after turning them on. Strauto does not edit older activities.
 
 ## How it works
 
@@ -67,7 +75,7 @@ From `apps/web`, run `go test ./...`, `go vet ./...`, `pnpm lint`, `pnpm test` a
 The database tests in `supabase/tests/` create roles and test data, so only run them against a fresh, disposable Postgres cluster. Never run them against a real project:
 
 ```sh
-psql -v ON_ERROR_STOP=1 -f supabase/tests/more_actions.sql "$DATABASE_URL"   # runs every suite
+psql -v ON_ERROR_STOP=1 -f supabase/tests/rule_conditions.sql "$DATABASE_URL"   # runs every suite
 ```
 
 `python3 -m unittest discover -s infra/monitoring` tests the queue health alert script against a fake endpoint and a fake Telegram API.

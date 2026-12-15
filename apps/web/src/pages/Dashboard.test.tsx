@@ -79,7 +79,7 @@ describe('Dashboard', () => {
     await user.click(create)
 
     expect(writes(calls)).toEqual([{ method: 'POST', path: 'automation', body: {
-      id: 0, name: 'Name my runs', rule_type: 'rename_activity', sport_type: 'Run', action_value: 'Easy run', enabled: true,
+      id: 0, name: 'Name my runs', rule_type: 'rename_activity', sport_type: 'Run', action_value: 'Easy run', conditions: [], enabled: true,
     } }])
     expect(await screen.findByText('Name my runs saved and active.')).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: 'New automation' })).not.toBeInTheDocument()
@@ -110,7 +110,7 @@ describe('Dashboard', () => {
     await user.selectOptions(screen.getByLabelText('Activity type is'), 'Yoga')
     await user.click(screen.getByRole('button', { name: 'Save changes' }))
     expect(writes(calls)).toEqual([{ method: 'PATCH', path: 'automation', body: {
-      id: 1, name: 'Quiet yoga', rule_type: 'mute_activity', sport_type: 'Yoga', action_value: '', enabled: true,
+      id: 1, name: 'Quiet yoga', rule_type: 'mute_activity', sport_type: 'Yoga', action_value: '', conditions: [], enabled: true,
     } }])
     expect(await screen.findByText('Quiet yoga saved and active.')).toBeInTheDocument()
     // Counts survive an edit.
@@ -155,11 +155,11 @@ describe('Dashboard', () => {
   })
 
   it('keeps the builder open and explains a rejected save', async () => {
-    const { user } = await renderDashboard((call) => call.method === 'POST' && call.path === 'automation' ? { status: 409 } : undefined)
+    const { user } = await renderDashboard((call) => call.method === 'POST' && call.path === 'automation' ? { status: 422 } : undefined)
     await user.click(screen.getByRole('button', { name: 'Add automation' }))
     await user.type(screen.getByLabelText('Automation name'), 'Overlap')
     await user.click(screen.getByRole('button', { name: 'Create automation' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('An enabled automation already performs this action')
+    expect(await screen.findByRole('alert')).toHaveTextContent('You can save up to 10 automations')
     expect(screen.getByRole('heading', { name: 'New automation' })).toBeInTheDocument()
     expect(screen.getByLabelText('Automation name')).toHaveValue('Overlap')
   })

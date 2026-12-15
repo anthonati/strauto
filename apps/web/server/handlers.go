@@ -184,8 +184,9 @@ func Automation(w http.ResponseWriter, r *http.Request) {
 		SportType   string `json:"sport_type"`
 		ActionValue string `json:"action_value"`
 		// Sent back by the dashboard; ignored, because the server sets it.
-		ActionLabel string `json:"action_label"`
-		Enabled     *bool  `json:"enabled"`
+		ActionLabel string          `json:"action_label"`
+		Conditions  []ruleCondition `json:"conditions"`
+		Enabled     *bool           `json:"enabled"`
 	}
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
 	decoder.DisallowUnknownFields()
@@ -213,8 +214,11 @@ func Automation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rule := automationSubscription{ID: body.ID, Name: strings.TrimSpace(body.Name), RuleType: body.RuleType,
-		SportType: body.SportType, ActionValue: strings.TrimSpace(body.ActionValue)}
-	if body.Enabled == nil || !rule.valid() || (r.Method == http.MethodPost && body.ID != 0) || (r.Method == http.MethodPatch && body.ID <= 0) {
+		SportType: body.SportType, ActionValue: strings.TrimSpace(body.ActionValue), Conditions: body.Conditions}
+	// A page from before conditions existed leaves them out; saving its edit
+	// would erase the rule's conditions, so it is asked to refresh instead.
+	missingConditions := r.Method == http.MethodPatch && body.Conditions == nil
+	if body.Enabled == nil || missingConditions || !rule.valid() || (r.Method == http.MethodPost && body.ID != 0) || (r.Method == http.MethodPatch && body.ID <= 0) {
 		http.Error(w, "invalid automation", http.StatusBadRequest)
 		return
 	}
@@ -431,7 +435,13 @@ func processEvent(r *http.Request, c config, event queuedEvent) (processErr erro
 	if len(rules) == 0 {
 		return nil
 	}
-	sort.Slice(rules, func(i, j int) bool { return rules[i].ID < rules[j].ID })
+	// The athlete's order decides which rule wins when two set the same field.
+	sort.SliceStable(rules, func(i, j int) bool {
+		if rules[i].Position != rules[j].Position {
+			return rules[i].Position < rules[j].Position
+		}
+		return rules[i].ID < rules[j].ID
+	})
 	runs := make([]automationRun, len(rules))
 	for i, rule := range rules {
 		runs[i] = automationRun{SubscriptionID: rule.ID, Outcome: "failed"}
@@ -458,4 +468,43 @@ func processEvent(r *http.Request, c config, event queuedEvent) (processErr erro
 		runs[i].Checked = true
 	}
 	return applyAutomations(r.Context(), a.AccessToken, activity, rules, runs, &details)
+}
+
+// AutomationOrder saves the order of the signed-in athlete's rules. The body
+// lists every rule ID once, first rule first. 409 means the list is stale.
+func AutomationOrder(w http.ResponseWriter, r *http.Request) {
+	if !requireMethod(w, r, http.MethodPut) {
+		return
+	}
+	c, ok := configured(w)
+	if !ok {
+		return
+	}
+	if !sameOrigin(r, c) {
+		http.Error(w, "invalid origin", http.StatusForbidden)
+		return
+	}
+	a, ok := authenticatedAthlete(w, r, c)
+	if !ok {
+		return
+	}
+	var body struct {
+		IDs []int64 `json:"ids"`
+	}
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&body); err != nil || decoder.Decode(&struct{}{}) != io.EOF || len(body.IDs) == 0 || len(body.IDs) > 10 {
+		http.Error(w, "invalid order", http.StatusBadRequest)
+		return
+	}
+	status, err := reorderAutomations(r.Context(), c, a.ID, body.IDs)
+	if err != nil {
+		if status == http.StatusConflict {
+			http.Error(w, "automation list changed", http.StatusConflict)
+		} else {
+			safeError(w, err)
+		}
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }

@@ -237,7 +237,7 @@ func TestSavingAGearRuleChecksTheGear(t *testing.T) {
 	for _, tt := range []struct {
 		name, method, body, scopes, subscriptions string
 		wantCode                                  int
-		wantLabel                                 string // sent to save_automation_v2; empty means no save
+		wantLabel                                 string // sent to save_automation_v3; empty means no save
 		wantStrava                                bool
 	}{
 		{"new rule, gear listed", "POST", `{"id":0,"name":"Road bike","rule_type":"set_gear","sport_type":"Ride","action_value":"b1","action_label":"Made up","enabled":true}`,
@@ -247,9 +247,9 @@ func TestSavingAGearRuleChecksTheGear(t *testing.T) {
 		{"new rule, someone else's gear", "POST", `{"id":0,"name":"Road bike","rule_type":"set_gear","sport_type":"Ride","action_value":"b999","enabled":true}`,
 			withAccess, "[]", 400, "", true},
 		// Pausing keeps working after the permission is removed: same gear, no Strava call.
-		{"pause, gear unchanged", "PATCH", `{"id":7,"name":"Road bike","rule_type":"set_gear","sport_type":"Ride","action_value":"b1","action_label":"Road bike","enabled":false}`,
+		{"pause, gear unchanged", "PATCH", `{"id":7,"name":"Road bike","rule_type":"set_gear","sport_type":"Ride","action_value":"b1","action_label":"Road bike","conditions":[],"enabled":false}`,
 			"activity:read,activity:write", existing, 200, "Road bike", false},
-		{"edit, new gear", "PATCH", `{"id":7,"name":"Shoes","rule_type":"set_gear","sport_type":"Run","action_value":"g7","enabled":true}`,
+		{"edit, new gear", "PATCH", `{"id":7,"name":"Shoes","rule_type":"set_gear","sport_type":"Run","action_value":"g7","conditions":[],"enabled":true}`,
 			withAccess, existing, 200, "Pegasus", true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -261,7 +261,7 @@ func TestSavingAGearRuleChecksTheGear(t *testing.T) {
 				case "www.strava.com/api/v3/athlete":
 					strava = true
 					return 200, stravaProfile
-				case "example.supabase.co/rest/v1/rpc/save_automation_v2":
+				case "example.supabase.co/rest/v1/rpc/save_automation_v3":
 					label = call.Body["p_action_label"]
 					return 200, saved
 				}

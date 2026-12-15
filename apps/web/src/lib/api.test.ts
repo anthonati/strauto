@@ -28,7 +28,7 @@ describe('API client', () => {
 
   it.each([
     [401, '', 'not connected'],
-    [409, '', 'An enabled automation already performs this action for the same activity type. Pause it or choose a different activity type.'],
+    [409, '', 'Your automations changed in another window. Refresh to see the latest list.'],
     [422, '', 'You can save up to 10 automations. Delete one before adding another.'],
     [404, '', 'This automation no longer exists. Refresh to see the latest list.'],
     [400, '', 'Check the automation fields, or refresh the page if you have an older version open.'],
